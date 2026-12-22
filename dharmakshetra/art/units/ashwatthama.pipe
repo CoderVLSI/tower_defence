@@ -1,0 +1,81 @@
+# Ashwatthama: archer in crimson, dark topknot, the glowing gem on his forehead, longbow in the left hand.
+clips("idle", "walk", "attack", cast=1.2, victory=1.8, defeat=1.0, once=["cast","defeat"])
+render(size=(480,600), spp=32)
+smooth(50)
+rig = skeleton("biped", 1, names="humanoid", root=true,
+  hips=(0,0,0.30), spine=(0,0,0.35), chest=(0,0,0.41), neck=(0,0,0.52), head=(0,0,0.56), shoulder_l=(0.03,0,0.49), arm_l=(0.095,0,0.485),
+  forearm_l=(0.165,0,0.405), hand_l=(0.225,-0.005,0.33), fingers_l=(0.25,-0.01,0.30), thigh_l=(0.06,0,0.29), shin_l=(0.065,-0.006,0.17), foot_l=(0.07,0.01,0.05), toes_l=(0.072,-0.07,0.02),
+  add=[("cape",(0,0.10,0.48),(0,0.15,0.33),"chest"), ("cape2",0,(0,0.19,0.16),"cape"), ("string_a",(0.24,0.075,0.65),(0.24,0.075,0.34),"hand_l"), ("string_b",(0.24,0.075,0.030000000000000027),(0.24,0.075,0.34),"hand_l")])
+BODY = ["hips","spine","chest","neck","shoulder_l","arm_l","forearm_l","hand_l","shoulder_r","arm_r","forearm_r","hand_r","thigh_l","shin_l","foot_l","toes_l","thigh_r","shin_r","foot_r","toes_r"]
+LEGS = ["hips","thigh_l","shin_l","thigh_r","shin_r"]
+def mix(a, b, k) = (a[0]+(b[0]-a[0])*k, a[1]+(b[1]-a[1])*k, a[2]+(b[2]-a[2])*k)
+def ease(ks) = keys(t, ks)
+# hands go to a point, held at a turn from their rest angle
+def left(q, at, turn) = reach(q, "hand_l", at, bend=(1,0.5,-0.7), turn=turn)
+def right(q, at, turn) = reach(q, "hand_r", at, bend=(-1,0.5,-0.7), turn=turn)
+_w = sin(2*pi*t/1.8)
+_i = sin(2*pi*t/4) if clip=="idle" else 0
+_d = keys(t, [(0,0),(0.6,1),(1.0,1)])
+# every clip must key every bone, or Godot keeps the last clip's angle there: an unseen tremble does it
+_n = 0.12*sin(2*pi*t/(4 if clip=="idle" else 1.0908 if clip=="walk" else 1.8 if clip=="victory" else 1))
+def keyed(q, names) = pose(q, [(n, _n) for n in names + ["fingers_l","fingers_r"]])
+# defeat: down on the right knee, left foot planted, head bowed
+def kneel(d, lean=22, nod=30) = pose(rig, spine=lean*d, head=nod*d, thigh_l=88*d, shin_l=-88*d, thigh_r=-4*d, shin_r=-84*d, foot_r=-35*d, move=(0,0,-0.102*(1-cos(radians(84*d)))/(1-cos(radians(84)))+0.022*sin(pi*d)))
+# archer: turned side-on, bow arm out to the front, right hand draws to the cheek and lets go at 45%; the cast aims at the sky
+_a = ease([(0,0),(0.16,1),(0.72,1),(1.0,0)]) if clip=="attack" else ease([(0,0),(0.3,1),(0.95,1),(1.2,0)])
+_draw = ease([(0,0),(0.18,0),(0.38,1),(0.45,1),(0.48,0),(1.0,0)]) if clip=="attack" else ease([(0,0),(0.3,0),(0.55,1),(0.7,1),(0.74,0),(1.2,0)]) if clip=="cast" else 0
+_rel = ease([(0,0),(0.45,0),(0.52,1),(0.72,1),(1.0,0)]) if clip=="attack" else ease([(0,0),(0.7,0),(0.78,1),(0.95,1),(1.2,0)])
+def aim(bow, turn, cheek, follow, lean) = right(left(pose(rig, hips=(0,0,-72*_a), spine=(lean*_a,0,0), head=(-lean*1.2*_a,0,66*_a), thigh_l=(0,-9*_a,0), thigh_r=(0,9*_a,0), foot_l=(0,9*_a,0), foot_r=(0,-9*_a,0), move=(0,0,-0.004*_a)),
+    mix((0.235,-0.03,0.34), bow, _a), (turn[0]*_a, turn[1]*_a, 0)),
+    mix((-0.225,-0.02,0.33), mix(mix((bow[0],bow[1]+0.08,bow[2]), cheek, _draw), follow, _rel), _a), (0,0,0))
+p = aim((-0.09,-0.25,0.475), (0,-34), (-0.12,-0.03,0.505), (-0.10,0.12,0.50), 0) if clip=="attack" else aim((-0.13,-0.22,0.55), (-38,-40), (-0.15,-0.03,0.47), (-0.10,0.13,0.44), -10) if clip=="cast" else left(right(pose(rig, chest=-6, head=(-6,0,-6*_w), move=(0,0,0.012*abs(_w))), (-0.16,-0.10,0.40), (0,0,0)), (0.27,-0.05,0.50+0.02*abs(_w)), (0,16,0)) if clip=="victory" else right(left(kneel(_d), mix((0.235,-0.03,0.37),(0.235,-0.13,0.33),_d), (0,8+4*_d,0)), mix((-0.225,0,0.33),(-0.05,-0.17,0.25),_d), (0,0,0)) if clip=="defeat" else left(cycle(rig, clip), (0.235,-0.03,0.37+0.004*_i), (0,8,0))
+p = pose(p, string_a=(27*_draw,0,0), string_b=(-27*_draw,0,0))
+p = jiggle(p, ["cape"], stiffness=2.4, damping=0.25, bend=25)
+p = keyed(p, BODY + ["head","string_a","string_b"])
+
+def both(m) = m | mirror(x)
+def ring(z, r, s=0.8) = [(r*cos(2*pi*i/18), s*r*sin(2*pi*i/18), z) for i in range(18)]
+GOLD = (0.95,0.70,0.22)
+SKIN = (0.70,0.46,0.31)
+CRIMSON = (0.70,0.08,0.13)
+_torso = join(loft([ring(q[0],q[1]) for q in spline([(0.27,0.085),(0.33,0.092),(0.41,0.118),(0.48,0.108),(0.54,0.05)],3)]),
+  both(tube([(0.05,0,0.475),(0.10,0,0.472),(0.165,0,0.402),(0.225,-0.005,0.33)], [0.05,0.052,0.040,0.034], segs=12))) | remesh(0.016)
+_foot = join(tube([(0.07,0.008,0.12),(0.07,0.008,0.04)], [0.034,0.034], segs=10), tube([(0.07,0.012,0.034),(0.072,-0.05,0.032),(0.073,-0.085,0.028)], [0.036,0.042,0.028], segs=10)) | cut(box(1,1,0.2,z0=-0.2))
+_hand = sphere(0.043, segs=12, rings=8, at=(0.235,-0.01,0.318))
+_head = sphere(0.2, segs=26, rings=16) | scale(1,0.92,0.98) | move(0,0,0.745)
+_dhoti = join(loft([ring(q[0],q[1],0.9) for q in [(0.20,0.135),(0.25,0.130),(0.31,0.105),(0.335,0.098)]]),
+  both(tube([(0.06,0,0.27),(0.066,-0.005,0.17),(0.07,0.005,0.10)], [0.072,0.066,0.040], segs=12))) | remesh(0.016)
+
+body = join(_torso, both(_foot), both(_hand)) | bind(p, BODY) | mat("skin", color=SKIN, roughness=0.6)
+head = join(_head, both(sphere(0.045,segs=10,rings=7,at=(0.195,0.01,0.73))), sphere(0.022,segs=8,rings=6,at=(0,-0.192,0.715))) | bind(p, "head") | mat("skin", color=SKIN, roughness=0.6)
+# face
+whites = both(sphere(0.042, segs=14, rings=8) | scale(1,0.4,1.1) | move(0.075,-0.168,0.752)) | bind(p,"head") | mat("white", color=(0.98,0.97,0.93), roughness=0.3)
+_pupils = both(sphere(0.025, segs=10, rings=7) | scale(1,0.4,1.25) | move(0.072,-0.184,0.750))
+_brows = both(tube([(0.035,-0.182,0.808),(0.075,-0.178,0.822),(0.115,-0.158,0.812)], 0.0095, segs=6))
+_smile = tube([(-0.045,-0.176,0.672),(-0.02,-0.183,0.660),(0.02,-0.183,0.660),(0.045,-0.176,0.672)], [0.004,0.007,0.007,0.004], segs=6)
+# dark hair: cap, tall topknot, loose lock behind, short beard and moustache
+_beard = sphere(0.2, segs=24, rings=16) | scale(1.018,0.950,1.012) | move(0,0,0.743) | cut(box(0.6,0.6,0.5,z0=0.672)) | cut(box(0.6,0.4,0.6,at=(0,0.24,0.6))) | cut(sphere(0.045,segs=12,rings=8) | scale(1.2,1,0.55) | move(0,-0.17,0.676))
+_mous = both(tube([(0.0,-0.190,0.692),(0.04,-0.188,0.690),(0.075,-0.174,0.676)], [0.012,0.012,0.006], segs=6))
+_cap = sphere(0.21, segs=22, rings=13) | scale(1,0.95,0.98) | move(0,0.022,0.76) | cut(box(0.6,0.3,0.6,at=(0,-0.235,0.68)))
+hair = join(_pupils, _brows, _beard, _mous, _cap, sphere(0.12,segs=14,rings=9) | scale(1.2,0.8,1.1) | move(0,0.13,0.63), revolve([(0,0.90),(0.05,0.94),(0.045,0.985),(0.068,1.005),(0.081,1.030),(0.084,1.055),(0.076,1.085),(0.055,1.110),(0.028,1.122),(0,1.125)],segs=20) | move(0,0.03,0)) | bind(p,"head") | mat("hair", color=(0.075,0.055,0.06), roughness=0.5)
+headgold = join(torus(0.052,0.016,segs=14,rings=6) | move(0,0.03,0.985), torus(0.203,0.013,segs=26,rings=6) | scale(1,0.95,1) | rot(-6,0,0) | move(0,0.010,0.862), torus(0.040,0.012,segs=14,rings=6) | rot(90,0,0) | scale(1,1,1.15) | move(0,-0.196,0.862), both(torus(0.026,0.010,segs=10,rings=6) | rot(0,90,0) | move(0.212,0.01,0.675))) | bind(p,"head") | mat("gold", color=GOLD, metallic=0.7, roughness=0.3)
+# the mani on his forehead
+mani = sphere(0.036,segs=12,rings=8) | scale(1,0.6,1.2) | move(0,-0.202,0.862) | bind(p,"head") | mat("mani", color=(0.25,0.80,1.0), emissive=(0.15,0.75,1.0), emission=0.9, roughness=0.1)
+# crimson: tunic, dhoti, cape
+_tunic = loft([ring(q[0],q[1],0.9) for q in spline([(0.325,0.108),(0.41,0.130),(0.48,0.124),(0.53,0.080)],3)])
+tunic = join(_dhoti, _tunic, both(sphere(0.062,segs=12,rings=8) | scale(1.05,1,0.9) | move(0.105,0,0.48))) | bind(p, ["hips","spine","chest","arm_l","arm_r","thigh_l","thigh_r","shin_l","shin_r"]) | mat("cloth", color=CRIMSON, roughness=0.85)
+cape = sheet(rows=[[(x*q[2], q[0]-0.03*abs(x)**2, q[1]) for x in (-1,-0.5,0,0.5,1)] for q in [(0.085,0.515,0.085),(0.125,0.42,0.12),(0.155,0.32,0.145),(0.175,0.23,0.16),(0.195,0.14,0.17)]], t=0.012) | bind(p, ["chest","cape","cape2"]) | mat("cloth2", color=(0.50,0.05,0.10), roughness=0.85)
+gold = join(torus(0.107,0.019,segs=18,rings=6) | scale(1,0.88,1) | move(0,0,0.33), torus(0.088,0.013,segs=18,rings=6) | rot(18,0,0) | move(0,-0.022,0.505), both(torus(0.039,0.011,segs=12,rings=6) | rot(0,-38,0) | move(0.212,-0.004,0.345)), both(torus(0.051,0.010,segs=12,rings=6) | rot(0,-42,0) | move(0.136,0,0.437)), torus(0.139,0.007,segs=20,rings=5) | scale(1,0.9,1) | move(0,0,0.205)) | bind(p, BODY) | mat("gold", color=GOLD, metallic=0.7, roughness=0.35)
+# quiver
+def onback(m) = m | rot(0,-28,0) | move(0.0,0.175,0.41)
+quiver = onback(join(cyl(0.048,0.27,segs=12), cyl(0.006,0.12,segs=5,at=[(0.02,0.01,0.17),(-0.022,0.012,0.18),(0,-0.02,0.19)]))) | bind(p,"chest") | mat("leather", color=(0.22,0.11,0.09), roughness=0.6)
+fletch = onback(box(0.034,0.006,0.055,at=[(0.02,0.01,0.215),(-0.022,0.012,0.225),(0,-0.02,0.235)]) + box(0.006,0.034,0.055,at=[(0.02,0.01,0.215),(-0.022,0.012,0.225),(0,-0.02,0.235)])) | bind(p,"chest") | mat("fletch", color=(0.93,0.88,0.80), roughness=0.6)
+# longbow: recurved, dark with gold grip
+_bow = [(0.24, q[1], 0.34+q[0]) for q in spline([(-0.325,0.035),(-0.29,0.075),(-0.20,0.035),(-0.09,-0.022),(0,-0.03),(0.09,-0.022),(0.20,0.035),(0.29,0.075),(0.325,0.035)],2)]
+bow = tube(_bow, [0.009+0.011*sin(pi*i/(len(_bow)-1)) for i in range(len(_bow))], segs=8) | bind(p,"hand_l") | mat("bow", color=GOLD, metallic=0.6, roughness=0.35)
+string_top = tube([(0.24,0.075,0.63),(0.24,0.075,0.30)], 0.0045, segs=5) | bind(p,"string_a") | mat("fletch", color=(0.95,0.92,0.88))
+string_low = tube([(0.24,0.075,0.05),(0.24,0.075,0.38)], 0.0045, segs=5) | bind(p,"string_b") | mat("fletch", color=(0.95,0.92,0.88))
+
+world(top=(0.45,0.62,0.85), horizon=(0.93,0.90,0.80), strength=0.9)
+sun(dir=(0.5,0.8,-1), strength=3)
+camera((0.9,-2.6,1.1), (0,0,0.56), fov=30)

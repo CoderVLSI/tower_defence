@@ -1,0 +1,53 @@
+# Temple platform: 6x8 one-metre tiles (top z=0), stepped lotus border, bench ledge, four diyas.
+# AXES (checked with test boxes): Bob (x, y, z) -> Godot (x, z, -y). So Bob -y is Godot +z (player side,
+# toward the camera) and Bob +y is Godot -z (enemy side, far). Bench is at Bob y=-5. One part = one material = one draw call.
+smooth(35)
+GOLD = (0.95,0.70,0.22)
+def frame(hx, y0, y1, z0, z1, w) = box(2*hx, y1-y0, z1-z0, at=(0,(y0+y1)/2,(z0+z1)/2)) | cut(box(2*hx-2*w, y1-y0-2*w, 1, at=(0,(y0+y1)/2,(z0+z1)/2)))
+_tile = box(0.955,0.955,0.10,z0=-0.10) | bevel(top_rim,0.028)
+def tiles(rows, odd) = [_tile | move(c-2.5, r-3.5, 0) for c in range(6) for r in rows if (c+r)%2==odd]
+P = range(0,4)
+E = range(4,8)
+tile_player_a = join(tiles(P,0)) | mat("sand_a", color=(0.74,0.56,0.38), roughness=0.9)
+tile_player_b = join(tiles(P,1)) | mat("sand_b", color=(0.66,0.48,0.32), roughness=0.9)
+tile_enemy_a = join(tiles(E,0)) | mat("basalt_a", color=(0.43,0.40,0.46), roughness=0.9)
+tile_enemy_b = join(tiles(E,1)) | mat("basalt_b", color=(0.36,0.33,0.39), roughness=0.9)
+
+# kolam: a four-petal flower at each inner crossing, a dot-and-petal ring on alternate tiles (floral and geometric only)
+def petal(l, w, z=0.003) = extrude2d([(0,0),(w*0.95,l*0.4),(w*0.7,l*0.75),(0,l),(-w*0.7,l*0.75),(-w*0.95,l*0.4)], z0=-0.01, z1=z)
+_cross = join([petal(0.17,0.045) | rot(0,0,45+90*k) for k in range(4)])
+_rose = join([petal(0.13,0.04) | move(0,0.10,0) | rot(0,0,45*k) for k in range(8)], cyl(0.045,0.013,segs=10,at=(0,0,-0.0035)), pipe(0.335,0.315,0.013,segs=20) | move(0,0,-0.0035))
+def crosses(ys) = [_cross | move(x, y, 0) for x in (-2,-1,0,1,2) for y in ys]
+def roses(rows) = [_rose | move(c-2.5, r-3.5, 0) for c in range(6) for r in rows if (c+r)%2==0]
+kolam_player = join(crosses((-3,-2,-1)), roses(P)) | mat("kolam_sand", color=(0.61,0.38,0.23), roughness=0.9)
+kolam_enemy = join(crosses((1,2,3)), roses(E)) | mat("kolam_basalt", color=(0.29,0.26,0.33), roughness=0.9)
+
+grout = join(box(6.1,8.1,0.30,at=(0,0,-0.185)), box(7.1,0.9,0.28,at=(0,-5,-0.19))) | mat("grout", color=(0.33,0.23,0.19), roughness=1)
+_gold = join(box(6.0,0.045,0.05,at=(0,0,-0.018)), frame(3.075,-4.075,4.075,-0.05,0.028,0.045), [_cross | scale(0.8) | move(x,0,0.008) for x in (-2,-1,0,1,2)])
+
+# border: lip, then a lotus-petal course, then two plinth steps
+lip = join(frame(3.27,-4.27,4.27,-0.16,0.045,0.205) | bevel(horizontal,0.02), box(7.4,0.12,0.2,at=(0,-4.40,-0.10))) | mat("lip", color=(0.71,0.49,0.32), roughness=0.85)
+_pt = sphere(1,segs=8,rings=4) | scale(0.105,0.17,0.055) | rot(-38,0,0)
+def run(a, b, n, r) = [_pt | rot(0,0,r) | move(a[0]+(b[0]-a[0])*(i+0.5)/n, a[1]+(b[1]-a[1])*(i+0.5)/n, -0.11) for i in range(n)]
+_petals = join(run((-3.3,4.32),(3.3,4.32),32,0), run((3.32,-4.3),(3.32,4.3),42,-90), run((-3.32,-4.3),(-3.32,4.3),42,90), run((-3.75,-5.63),(3.75,-5.63),36,180), run((3.78,-5.6),(3.78,-4.4),6,-90), run((-3.78,-5.6),(-3.78,-4.4),6,90))
+plinth = join(box(6.9,8.9,0.12,at=(0,0,-0.21)) | bevel(top_rim,0.03), box(7.8,1.5,0.12,at=(0,-5.0,-0.21)) | bevel(top_rim,0.03)) | mat("plinth", color=(0.60,0.39,0.27), roughness=0.9)
+base = join(box(7.3,9.3,0.16,at=(0,0,-0.33)) | bevel(top_rim,0.04), box(8.2,1.9,0.16,at=(0,-5.0,-0.33)) | bevel(top_rim,0.04)) | mat("base", color=(0.46,0.30,0.23), roughness=0.95)
+
+# bench: 7.4 x 1.1, seven slots with a sunk disc and petal ring
+bench = box(7.4,1.1,0.16,z0=-0.16,at=(0,-5,0)) | bevel(top_rim,0.03) | cut(cyl(0.40,0.024,segs=32), at=[(i-3,-5,0) for i in range(7)]) | mat("bench", color=(0.60,0.38,0.26), roughness=0.9)
+_slot = join(cyl(0.395,0.02,segs=32,at=(0,0,-0.014)))
+slots = join([_slot | move(i-3,-5,0) for i in range(7)]) | mat("slot", color=(0.74,0.53,0.35), roughness=0.9)
+_slot_rings = join([join(pipe(0.41,0.385,0.012,segs=32) | move(0,0,-0.002), [petal(0.10,0.035,0) | move(0,0.24,0) | rot(0,0,45*k) for k in range(8)]) | move(i-3,-5,0) for i in range(7)])
+
+# diyas on lotus feet, one per corner of the border
+_at = [(-3.33,4.33),(3.33,4.33),(-3.33,-4.15),(3.33,-4.15)]
+_foot = join(cyl(0.17,0.07,segs=16,at=(0,0,0.0)), [sphere(1,segs=6,rings=4) | scale(0.05,0.075,0.03) | rot(25,0,0) | move(0,0.17,0.03) | rot(0,0,45*k) for k in range(8)])
+_diya_feet = join([_foot | move(q[0],q[1],0.02) for q in _at], [box(0.34,0.34,0.2,at=(q[0],q[1],-0.10)) for q in _at])
+_bowl = revolve([(0,0),(0.06,0),(0.125,0.05),(0.15,0.095),(0.125,0.095),(0.09,0.06),(0,0.05)],segs=16) | scale(1,1.0,1)
+diya_bowls = join([join(_bowl, sphere(0.045,segs=8,rings=6,at=(0,-0.15,0.075))) | move(q[0],q[1],0.055) for q in _at]) | mat("clay", color=(0.72,0.30,0.16), roughness=0.8)
+diya_oil = join([cyl(0.112,0.012,segs=16) | move(q[0],q[1],0.13) for q in _at]) | mat("oil", color=(0.98,0.70,0.25), roughness=0.2, emissive=(1,0.55,0.12), emission=0.5)
+_fl = revolve([(0,0),(0.035,0.02),(0.046,0.05),(0.028,0.10),(0.010,0.135),(0,0.155)],segs=10)
+flames = join([_fl | move(q[0],q[1]-0.05,0.135) for q in _at]) | mat("flame", color=(1,0.72,0.25), emissive=(1,0.62,0.16), emission=3)
+# one draw call per shared material
+gold = join(_gold, _slot_rings) | mat("gold_inlay", color=GOLD, metallic=0.55, roughness=0.35)
+petals = join(_petals, _diya_feet) | mat("petals", color=(0.82,0.55,0.40), roughness=0.85)

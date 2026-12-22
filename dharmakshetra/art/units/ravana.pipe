@@ -1,0 +1,87 @@
+# Ravana: ten-headed scholar-king of Lanka. One great head, nine lesser in a fan (four and five), all crowned;
+# crimson and black silk, much gold, the curved sword Chandrahasa.
+clips("idle", "walk", attack=1.1, cast=1.4, victory=2.0, defeat=1.2, once=["attack","cast","defeat"])
+render(size=(480,600), spp=32)
+smooth(50)
+rig = skeleton("biped", 1, names="humanoid", root=true,
+  hips=(0,0,0.32), spine=(0,0,0.375), chest=(0,0,0.445), neck=(0,0,0.575), head=(0,0,0.615), shoulder_l=(0.04,0,0.545), arm_l=(0.140,0,0.53),
+  forearm_l=(0.222,0,0.435), hand_l=(0.285,-0.01,0.345), fingers_l=(0.31,-0.015,0.31), thigh_l=(0.07,0,0.31), shin_l=(0.078,-0.006,0.18), foot_l=(0.082,0.01,0.05), toes_l=(0.085,-0.08,0.02),
+  add=[("cape",(0,0.12,0.52),(0,0.18,0.35),"chest"), ("cape2",0,(0,0.23,0.20),"cape"), ("cape3",0,(0,0.25,0.07),"cape2"), ("flap",(0,-0.12,0.32),(0,-0.15,0.20),"hips"), ("flap2",0,(0,-0.17,0.09),"flap")])
+_w = sin(2*pi*t/2)
+_i = sin(2*pi*t/4)
+_a = keys(t, [(0,0),(0.40,-1),(0.55,1,"in"),(0.74,1),(1.1,0)])
+_up = max(-_a,0)
+_dn = max(_a,0)
+_c = keys(t, [(0,0),(0.5,1),(0.95,1),(1.4,0)])
+_d = keys(t, [(0,0),(0.55,1,"in"),(1.2,1)])
+_f = keys(t, [(0.45,0),(1.05,1),(1.2,1)])
+_ready = pose(rig, arm_r=(-14,18,0), forearm_r=(-20,0,0), hand_r=(-4,0,-52), arm_l=(6,-20,0), forearm_l=(-62,34,0))
+_hold = pose(cycle(rig, "walk" if clip=="walk" else "idle", style=0.8), arm_r=(-14,18,0), forearm_r=(-20,0,0), hand_r=(-4,0,-52), arm_l=(6,-20,0), forearm_l=(-62,34,0), head=(0,0,5*_i if clip=="idle" else 0))
+_attack = pose(_ready, arm_r=(-22*_up-52*_dn,34*_up-10*_dn,0), forearm_r=(-12*_up+4*_dn,0,0), hand_r=(10*_up+50*_dn,0,-10*_up+24*_dn), chest=(-6*_up+10*_dn,0,-38*_up+40*_dn), spine=(-4*_up+10*_dn,0,0), head=(6*_up-12*_dn,0,34*_up-36*_dn), arm_l=(20*_dn,-12*_up-20*_dn,0),
+    thigh_l=20*_dn, shin_l=-22*_dn, thigh_r=-16*_dn, shin_r=-10*_dn, move=(0,0.03*_up-0.06*_dn,-0.01*_dn))
+_cast = pose(_ready, arm_r=(-10*_c,48*_c,0), arm_l=(-16*_c,-40*_c,0), forearm_l=(42*_c,-44*_c,0), chest=-10*_c, spine=-6*_c, head=(-4*_c,3*sin(20*t)*_c,0), thigh_l=8*_c, thigh_r=-4*_c, shin_l=-14*_c, move=(0,0,0.07*_c))
+_victory = pose(_ready, arm_r=(-24,34+4*_w,0), forearm_r=(-14,0,0), arm_l=(14,-22,0), forearm_l=(-12,64,0), chest=(-8-2*_w,0,5*_w), spine=-4, head=(-3-4*max(_w,0),0,-6*_w))
+_defeat = pose(_ready, thigh_l=78*_d, shin_l=-80*_d, thigh_r=-6*_d, shin_r=-86*_d, foot_r=-30*_d, spine=12*_d+6*_f, chest=12*_f, head=(16*_f,0,-4*_f), arm_r=(-28*_f,10*_f,0), forearm_r=(14*_f,0,0), hand_r=(44*_f,0,24*_f), arm_l=(-24*_f,8*_f,0), forearm_l=(26*_f,-10*_f,0), move=(0,0.02*_d,-0.128*_d))
+p = _attack if clip=="attack" else _cast if clip=="cast" else _victory if clip=="victory" else _defeat if clip=="defeat" else _hold
+p = jiggle(p, ["cape","flap"], stiffness=2.4, damping=0.3, bend=22)
+
+def both(m) = m | mirror(x)
+def ring(z, r, s=0.85, y=0) = [(r*cos(2*pi*i/22), y+s*r*sin(2*pi*i/22), z) for i in range(22)]
+SKIN = (0.47,0.29,0.36)
+GOLD = (0.95,0.66,0.18)
+SILK = (0.52,0.04,0.08)
+INK = (0.09,0.06,0.10)
+# the lesser heads: (x, y, z, radius)
+_H = [(-0.222,0.020,0.795,0.101),(-0.366,0.040,0.806,0.093),(-0.499,0.070,0.824,0.085),(-0.618,0.105,0.848,0.076),
+  (0.220,0.020,0.795,0.099),(0.358,0.040,0.806,0.090),(0.484,0.070,0.824,0.081),(0.596,0.105,0.848,0.072),(0.694,0.145,0.876,0.064)]
+def turn(q) = 14*q[0]/0.6
+def seat(m, q) = m | scale(q[3]) | rot(0,0,turn(q)) | move(q[0],q[1],q[2])
+_h1 = join(sphere(1,segs=14,rings=9) | scale(1,0.94,1.03), sphere(0.15,segs=6,rings=4,at=(0,-0.96,-0.12)))
+_brow1 = both(tube([(0.12,-0.93,0.30),(0.42,-0.90,0.42),(0.72,-0.68,0.46)], [0.07,0.09,0.03], segs=5))
+_st1 = both(tube([(0,-0.95,-0.32),(0.40,-0.92,-0.38),(0.70,-0.76,-0.22),(0.78,-0.70,0.02)], [0.09,0.11,0.07,0.02], segs=5))
+_pup1 = both(sphere(0.12,segs=6,rings=5) | scale(1,0.5,1.2) | move(0.36,-0.98,0.09))
+_eye1 = both(sphere(0.23,segs=8,rings=6) | scale(1.1,0.5,0.85) | move(0.37,-0.86,0.09))
+_hair1 = sphere(1.04,segs=12,rings=7) | scale(1,0.95,1) | move(0,0.13,0.05) | cut(box(3,1.6,3,at=(0,-0.95,-0.4)))
+_cr1 = join(revolve([(0,0.48),(1.0,0.48),(1.06,0.62),(0.92,0.80),(0.80,0.84),(0.74,1.10),(0.52,1.18),(0.40,1.46),(0.16,1.56),(0,1.92)],segs=12), extrude2d([(-0.26,0),(0.26,0),(0.30,0.24),(0,0.62),(-0.30,0.24)],0.10) | rot(90,0,0) | move(0,-0.98,0.56))
+_gem1 = sphere(0.13,segs=6,rings=5) | scale(1,0.5,1.3) | move(0,-1.10,0.76)
+
+# body
+_torso = join(loft([ring(q[0],q[1],0.84) for q in spline([(0.28,0.105),(0.34,0.108),(0.42,0.138),(0.49,0.158),(0.55,0.135),(0.60,0.068),(0.64,0.06)],3)]),
+  both(tube([(0.07,0,0.525),(0.140,0,0.523),(0.222,0,0.432),(0.285,-0.01,0.345)], [0.066,0.068,0.050,0.042], segs=12)), both(sphere(0.052,segs=12,rings=8,at=(0.296,-0.014,0.328)))) | remesh(0.018)
+_legs = both(join(tube([(0.07,0,0.30),(0.078,-0.005,0.18),(0.082,0.005,0.06)], [0.07,0.060,0.044], segs=10), tube([(0.082,0.016,0.034),(0.085,-0.05,0.034),(0.087,-0.095,0.028)], [0.042,0.049,0.032], segs=10)) | cut(box(1,1,0.2,z0=-0.2)))
+body = join(_torso, _legs) | bind(p, ["hips","spine","chest","neck","shoulder_l","arm_l","forearm_l","hand_l","shoulder_r","arm_r","forearm_r","hand_r","thigh_l","shin_l","foot_l","toes_l","thigh_r","shin_r","foot_r","toes_r"]) | mat("skin", color=SKIN, roughness=0.6)
+# ten faces
+_head = join(sphere(0.170,segs=24,rings=16) | scale(1,0.94,1.0) | move(0,-0.02,0.790), sphere(0.11,segs=16,rings=10) | scale(1.08,0.95,0.8) | move(0,-0.055,0.690), sphere(0.027,segs=10,rings=8) | scale(1,1,1.1) | move(0,-0.188,0.762))
+heads = join(_head, [seat(_h1,q) for q in _H]) | bind(p,"head") | mat("skin", color=SKIN, roughness=0.6)
+eyes = join(both(sphere(0.035, segs=14, rings=10) | scale(1.1,0.45,0.85) | rot(0,-8,12) | move(0.063,-0.168,0.797)), [seat(_eye1,q) for q in _H]) | bind(p,"head") | mat("glow", color=(1.0,0.86,0.42), emissive=(1.0,0.62,0.14), emission=0.7)
+_stache = tube(spline([(0.0,-0.194,0.728),(0.055,-0.196,0.716),(0.115,-0.172,0.722),(0.160,-0.135,0.762),(0.158,-0.135,0.806)],3), [0.013,0.017,0.020,0.021,0.021,0.020,0.018,0.016,0.013,0.010,0.007,0.005,0.002], segs=8)
+_brow = tube([(0.018,-0.192,0.828),(0.065,-0.188,0.850),(0.122,-0.142,0.868)], [0.012,0.016,0.005], segs=8)
+_hair = sphere(0.180,segs=20,rings=12) | scale(1,0.95,1) | move(0,0.005,0.795) | cut(box(0.6,0.4,0.6,at=(0,-0.215,0.72)))
+_tress = [tube([(0.10*sin(a),0.03+0.13*cos(a),0.72),(0.13*sin(a),0.05+0.15*cos(a),0.63),(0.12*sin(a),0.06+0.15*cos(a),0.54)], [0.065,0.055,0.012], segs=8) for a in (-0.7,0,0.7)]
+hair = join(both(_stache), both(_brow), _hair, _tress, tube([(-0.05,-0.170,0.690),(0,-0.182,0.684),(0.05,-0.170,0.690)], [0.004,0.008,0.004], segs=6), both(sphere(0.013,segs=10,rings=6) | scale(1,0.5,1.25) | move(0.061,-0.186,0.796)), [seat(join(_brow1,_st1,_pup1,_hair1),q) for q in _H]) | bind(p,"head") | mat("hair", color=INK, roughness=0.55)
+# ten crowns
+_crown = join(torus(0.170,0.020,segs=26,rings=8) | scale(1,0.95,1) | move(0,-0.008,0.892), revolve([(0,0.89),(0.164,0.89),(0.178,0.925),(0.158,0.955),(0.140,0.962),(0.146,1.00),(0.128,1.03),(0.108,1.036),(0.112,1.07),(0.092,1.10),(0.070,1.108),(0.066,1.145),(0.036,1.165),(0.030,1.185),(0.036,1.205),(0,1.265)],segs=22) | move(0,-0.004,0),
+  extrude2d([(-0.045,0),(0.045,0),(0.062,0.05),(0.030,0.10),(0,0.165),(-0.030,0.10),(-0.062,0.05)],0.018) | rot(90,0,0) | rot(10,0,0) | move(0,-0.170,0.890), both(extrude2d([(-0.03,0),(0.03,0),(0.040,0.04),(0,0.115),(-0.040,0.04)],0.016) | rot(90,0,0) | rot(6,0,0) | rot(0,0,42) | move(0.115,-0.128,0.895)))
+crowns = join(_crown, both(torus(0.026,0.010,segs=12,rings=6) | rot(0,90,0) | move(0.150,-0.075,0.708)), [seat(_cr1,q) for q in _H]) | bind(p,"head") | mat("gold", color=GOLD, metallic=0.6, roughness=0.32)
+gems = join(sphere(0.026,segs=12,rings=8) | scale(1,0.5,1.4) | move(0,-0.206,0.955), [seat(_gem1,q) for q in _H]) | bind(p,"head") | mat("ruby", color=(0.90,0.05,0.12), emissive=(0.6,0.0,0.05), emission=0.5, roughness=0.15)
+# crimson silk: long antariya with a front panel; black cape
+_gown = loft([ring(q[0],q[1],q[2]) for q in [(0.095,0.178,0.92),(0.17,0.168,0.92),(0.25,0.152,0.93),(0.31,0.134,0.92),(0.35,0.118,0.88)]])
+gown = join(_gown, box(0.12,0.016,0.25) | subdivide(2) | rot(-8,0,0) | move(0,-0.158,0.200), tube([(-0.150,0.02,0.560),(-0.10,-0.118,0.530),(0.0,-0.150,0.455),(0.09,-0.115,0.385),(0.115,0.0,0.355)], 0.026, segs=8)) | bind(p, ["hips","spine","chest","thigh_l","thigh_r","flap","flap2"]) | mat("silk", color=SILK, roughness=0.6)
+_cape = [[(u*(0.135+0.115*v), 0.105+0.145*v-0.055*u*u+0.014*cos(9*u)*v, 0.565-0.49*v) for u in (-1,-0.75,-0.5,-0.25,0,0.25,0.5,0.75,1)] for v in (0,0.17,0.34,0.5,0.67,0.84,1)]
+cape = sheet(rows=_cape, t=0.016) | bind(p, ["chest","cape","cape2","cape3"]) | mat("black_silk", color=INK, roughness=0.5)
+# regalia
+_pauld = join(sphere(0.088,segs=16,rings=8) | scale(1.1,1.05,0.75) | cut(box(0.5,0.5,0.2,at=(0,0,-0.10))), torus(0.090,0.011,segs=18,rings=6) | scale(1.08,1.04,1), cone(0.018,0.002,0.06) | move(0,0,0.085)) | rot(0,34,0) | move(0.158,0,0.532)
+_beads = [sphere(0.017,segs=8,rings=6,at=(0.115*sin(a),-0.020-0.128*cos(a),0.505+0.020*abs(a))) for a in (-0.9,-0.6,-0.3,0,0.3,0.6,0.9)]
+regalia = join(torus(0.090,0.021,segs=20,rings=8) | rot(16,0,0) | move(0,-0.012,0.585), _beads, torus(0.128,0.026,segs=22,rings=8) | scale(1,0.90,1) | move(0,0,0.335), cyl(0.046,0.026,segs=8) | rot(90,0,0) | move(0,-0.128,0.337)) | bind(p, ["hips","chest"]) | mat("gold", color=GOLD, metallic=0.6, roughness=0.32)
+hem = torus(0.180,0.014,segs=24,rings=6) | scale(1,0.92,1) | move(0,0,0.100) | bind(p, ["hips","thigh_l","thigh_r"]) | mat("gold", color=GOLD, metallic=0.6, roughness=0.32)
+armlets = join(both(_pauld), both(cyl(0.052,0.055,segs=12) | rot(0,-35,0) | move(0.258,-0.006,0.385)), both(torus(0.052,0.010,segs=12,rings=6) | rot(0,-35,0) | move(0.244,-0.004,0.406))) | bind(p, ["arm_l","forearm_l","arm_r","forearm_r"]) | mat("gold", color=GOLD, metallic=0.6, roughness=0.32)
+# Chandrahasa: a crescent blade, forward (-y) from the right hand, curving outward
+_arc = [(0.10*sin(1.15*v*pi)-0.16*v*v, 0.62*v) for v in [i/12 for i in range(13)]]
+_edge = [(q[1][0]+0.022+0.030*sin(pi*q[0]/12)*(1 if q[0]>3 else 0.5), q[1][1]) for q in zip(range(12),_arc)]
+_back = [(q[1][0]-0.022-0.018*sin(pi*q[0]/12), q[1][1]) for q in zip(range(12),_arc)]
+blade = extrude2d(_edge+[_arc[12]]+[_back[11-i] for i in range(12)], 0.018) | rot(180,0,0) | move(-0.300,-0.085,0.337) | bind(p,"hand_r") | mat("moon_steel", color=(0.84,0.90,1.0), metallic=0.25, roughness=0.25)
+hilt = join(cyl(0.016,0.16,segs=10) | rot(90,0,0) | move(-0.300,-0.015,0.328), torus(0.040,0.013,segs=14,rings=6) | rot(90,0,0) | scale(1.4,1,0.8) | move(-0.300,-0.085,0.328), sphere(0.027,segs=10,rings=8,at=(-0.300,0.072,0.328))) | bind(p,"hand_r") | mat("gold", color=GOLD, metallic=0.6, roughness=0.32)
+
+world(top=(0.45,0.62,0.85), horizon=(0.93,0.90,0.80), strength=0.9)
+sun(dir=(0.5,0.8,-1), strength=3)
+camera((0.9,-2.6,1.1), (0,0,0.56), fov=30)

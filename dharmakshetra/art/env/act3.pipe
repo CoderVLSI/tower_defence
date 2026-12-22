@@ -1,0 +1,90 @@
+# Act 3, Lanka at nightfall: dark shore, sea, the floating-stone bridge (Rama Setu), the golden city.
+# AXES: Bob (x, y, z) -> Godot (x, z, -y): Bob +y is the far (enemy) side, Bob -y is toward the camera.
+# Low zone |x|<4.2, -6.2<y<4.6 holds only things below z=0.3. One part = one material = one draw call: placements are lists, then join().
+# The camera looks down 47 degrees and never sees the horizon, so the "distant" city is a small-scale model close behind the shore.
+smooth(40)
+G = -0.35
+S = -0.56
+def lerp(a, b, t) = a+(b-a)*t
+def pick(seed, n, x0, x1, y0, y1) = [(lerp(x0,x1,rand(i*3+1,seed=seed)), lerp(y0,y1,rand(i*3+2,seed=seed)), rand(i*3+3,seed=seed)) for i in range(n)]
+def patch(x, y, r, s, z) = extrude2d([(r*(1+0.14*sin(3*a+s)+0.09*sin(5*a+2*s))*cos(a), r*0.68*(1+0.14*sin(2*a+s)+0.08*sin(7*a+s))*sin(a)) for a in [2*pi*i/26 for i in range(26)]], z0=-0.05, z1=z) | move(x,y,G)
+def free(q) = (abs(q[0])>3.8 and q[1]>-3.9) or abs(q[0])>4.25 or q[1]>4.75 or q[1]<-6.35
+
+# ---- sea and shore. shore(o) is the coast outline grown by o
+def sgn(v) = 1 if v>0 else -1
+N = 72
+def shore(o) = [((5.35+o+0.30*sin(5*a+1)+0.16*sin(11*a))*sgn(cos(a))*min(1,abs(cos(a))/0.66)-0.25, -2.6+(8.35+o+0.34*sin(4*a+2)+0.18*sin(9*a+1))*sgn(sin(a))*min(1,abs(sin(a))/0.74)) for a in [2*pi*(i+0.5)/N for i in range(N)]]
+sea = box(90,90,0.4,z0=-0.4) | move(0,-5,S) | mat("sea", color=(0.09,0.27,0.40), roughness=0.25)
+shallows = extrude2d(shore(0.95), z0=-0.05, z1=0.006) | move(0,0,S) | mat("shallows", color=(0.13,0.42,0.50), roughness=0.25)
+def foamring(o, w) = extrude2d(shore(o+w), z0=-0.05, z1=0.012) | cut(extrude2d(shore(o), z0=-0.1, z1=0.1)) | move(0,0,S)
+def loftshore(o0, z0, o1, z1) = loft([[(q[0],q[1],z0) for q in shore(o0)],[(q[0],q[1],z1) for q in shore(o1)]])
+ground = loftshore(0.14,S-0.1,-0.10,G) | mat("shore_rock", color=(0.30,0.28,0.35), roughness=1)
+_pl = pick(6,34,-5.2,5.0,-9,5.2)
+slab_light = join([patch(_pl[i][0]*0.92,_pl[i][1]*0.96,0.45+_pl[i][2]*0.65,i,0.006+0.0004*i) for i in range(34)]) | mat("shore_light", color=(0.39,0.36,0.42), roughness=1)
+slab_dark = join([patch(q[0]*0.9,q[1]*0.95,0.6+q[2]*0.8,q[2]*9,0.004) for q in pick(13,18,-5.2,5.0,-9,5)]) | mat("shore_dark", color=(0.23,0.22,0.30), roughness=1)
+_SD = [(-4.5,4.3,0.75),(3.4,4.95,0.85),(4.45,1.0,0.6),(-4.4,-1.2,0.65),(4.3,-4.6,0.7),(-3.0,-7.0,0.9),(0.9,-7.9,0.8)]
+sand = join([patch(_SD[i][0],_SD[i][1],_SD[i][2],i*2,0.024) for i in range(7)]) | mat("sand", color=(0.56,0.48,0.46), roughness=1)
+_TP = [(-4.35,2.35,0.34),(4.35,-1.9,0.32),(-1.2,5.15,0.36),(-4.4,-4.4,0.36),(3.0,-7.2,0.42)]
+pools = join([patch(_TP[i][0],_TP[i][1],_TP[i][2],i*3+1,0.034) for i in range(5)]) | mat("shallows", color=(0.13,0.42,0.50), roughness=0.25)
+
+# ---- Rama Setu: a causeway of floating stones from the shore to the city
+_bp = resample(spline([(3.3,5.35),(3.9,6.5),(3.7,7.7),(2.6,8.7),(1.0,9.2),(-0.5,9.5)],8),46)
+def bn(i) = [(-(q[1])/sqrt(q[0]**2+q[1]**2), q[0]/sqrt(q[0]**2+q[1]**2)) for q in [(_bp[min(i+1,46)][0]-_bp[max(i-1,0)][0], _bp[min(i+1,46)][1]-_bp[max(i-1,0)][1])]][0]
+_st = box(0.30,0.24,0.24) | bevel(all,0.05)
+_ST = [(_bp[i][0]+bn(i)[0]*(o*0.29+0.05*(rand(i*5+o,seed=3)-0.5)), _bp[i][1]+bn(i)[1]*(o*0.29+0.05*(rand(i*5+o,seed=4)-0.5)), S+0.05+0.05*rand(i*5+o,seed=5), degrees(atan2(bn(i)[1],bn(i)[0]))+16*(rand(i*5+o,seed=6)-0.5), 0.86+0.26*rand(i*5+o,seed=7), i*5+o) for i in range(0,47,1) for o in (-1,0,1) if (i+o)%2==0]
+_FS = [(4.65,7.0,0.8),(2.75,7.45,0.7),(4.45,8.2,0.7),(1.75,8.05,0.6),(2.0,9.55,0.7),(0.3,8.5,0.6),(4.9,6.1,0.7)]
+def stone(q) = _st | scale(q[4]*0.98,q[4]*1.12,1) | rot(0,0,q[3]) | move(q[0],q[1],q[2])
+stones_a = join([stone(q) for q in _ST if rand(q[5],seed=8)<0.6], [_st | scale(q[2]) | rot(6,8,q[0]*70) | move(q[0],q[1],S+0.04) for q in _FS]) | mat("setu_a", color=(0.74,0.62,0.48), roughness=1)
+stones_b = join([stone(q) for q in _ST if rand(q[5],seed=8)>=0.6]) | mat("setu_b", color=(0.52,0.43,0.41), roughness=1)
+def bridgefoam(w) = extrude2d([(_bp[i][0]+bn(i)[0]*(w+0.06*sin(i*2.3)), _bp[i][1]+bn(i)[1]*(w+0.06*sin(i*2.3))) for i in range(47)] + [(_bp[i][0]-bn(i)[0]*(w+0.06*cos(i*2.9)), _bp[i][1]-bn(i)[1]*(w+0.06*cos(i*2.9))) for i in [46-k for k in range(47)]], z0=-0.05, z1=0.010) | move(0,0,S)
+_cr = extrude2d([(-0.30,0),(-0.12,0.05),(0.08,0.055),(0.30,0),(0.08,0.022),(-0.12,0.018)], z0=-0.02, z1=0.014)
+def insea(q) = q[1]>6.4 or abs(q[0])>6.3
+glints = join([_cr | scale(0.6+q[2]) | rot(0,0,(q[2]-0.5)*24) | move(q[0],q[1],S) for q in pick(41,210,-10,10,-6,17) if insea(q)]) | mat("sea_glint", color=(0.34,0.62,0.70), roughness=0.3)
+
+# ---- golden city
+C = (-2.15,9.9)
+def island(o) = [((3.0+o+0.22*sin(3*a)+0.16*sin(7*a+1))*cos(a), (1.95+o+0.18*sin(4*a+2)+0.12*sin(9*a))*sin(a)) for a in [2*pi*i/40 for i in range(40)]]
+foam = join(foamring(0.13,0.10), foamring(0.55,0.045), bridgefoam(0.52), extrude2d(island(0.20), z0=-0.05, z1=0.013) | move(C[0],C[1],S), [cyl(0.24*q[2]+0.05,0.03,segs=12,at=(q[0],q[1],S)) for q in _FS]) | mat("foam", color=(0.72,0.88,0.90), roughness=0.6)
+island_rock = join(loft([[(q[0],q[1],-0.1) for q in island(0.02)],[(q[0],q[1],0.28) for q in island(-0.16)],[(q[0],q[1],0.42) for q in island(-0.42)]]) | move(C[0],C[1],S),
+  [icosphere(1,1) | intersect(box(1.5,1.5,1.4) | rot(10,14,20)) | scale(q[2],q[2]*0.8,q[2]*q[3]) | rot(0,0,q[0]*80) | move(q[0],q[1],S) for q in [(-5.4,8.6,0.5,1.1),(0.95,10.6,0.42,1.2),(-3.6,8.0,0.34,0.8),(5.7,9.8,0.6,1.0),(6.4,9.2,0.4,1.1),(3.4,11.8,0.5,0.9),(-6.3,7.0,0.4,0.9),(6.6,5.0,0.45,1),(-7.0,3.0,0.5,1.1),(6.4,0.5,0.4,1.0)]]) | mat("shore_dark", color=(0.23,0.22,0.30), roughness=1)
+# a tower: (x, y, base z, width, height, tiers, 0 square | 1 round, roof 0 gold | 1 copper-red)
+_TW = [(-2.15,10.25,0.86,0.80,2.05,4,0,0),(-3.05,9.95,0.86,0.50,1.45,3,0,1),(-1.25,9.95,0.86,0.50,1.45,3,0,1),(-2.75,9.3,0.86,0.34,0.85,2,1,0),(-1.55,9.3,0.86,0.34,0.85,2,1,0),(-2.15,10.95,0.86,0.5,1.7,3,1,1),
+ (-4.05,9.35,0.30,0.40,1.35,3,1,1),(-0.25,9.35,0.30,0.40,1.35,3,1,1),(-3.3,8.72,0.30,0.32,0.95,2,1,0),(-1.0,8.72,0.30,0.32,0.95,2,1,0),(-4.3,10.4,0.30,0.45,1.5,3,1,0),(0.0,10.4,0.30,0.45,1.5,3,1,0),
+ (-3.65,10.9,0.30,0.5,1.75,4,0,1),(-0.65,10.9,0.30,0.5,1.75,4,0,1)]
+def seg(q, t) = q[3]*(1-0.62*t/q[5])
+def blk(q, w, h, z) = (box(w,w,h,z0=z) if q[6]==0 else cyl(w*0.55,h,z0=z,segs=10)) | move(q[0],q[1],q[2])
+def th(q) = q[4]*0.72/q[5]
+city_gold = join([blk(q,seg(q,t),th(q)*1.02,t*th(q)) for q in _TW for t in range(q[5])],
+  [cyl(r,h,z0=z,segs=16) | scale(1,0.72,1) | move(C[0],C[1]+dy,0) for r,h,z,dy in [(2.35,0.45,-0.18,0.0),(1.45,0.62,0.25,0.25)]],
+  box(0.66,0.4,0.72,z0=-0.2,at=(C[0],8.32,0)) , [box(0.13,0.13,0.10,at=(C[0]+2.30*cos(a),C[1]+2.30*0.72*sin(a),0.33)) | rot(0,0,0) for a in [2*pi*k/30 for k in range(30)]], [box(0.11,0.11,0.09,at=(C[0]+1.40*cos(a),C[1]+0.25+1.40*0.72*sin(a),0.92)) for a in [2*pi*k/20 for k in range(20)]]) | mat("city_gold", color=(0.86,0.60,0.22), metallic=0.25, roughness=0.45)
+_dome = revolve([(0,0),(0.42,0),(0.56,0.12),(0.50,0.32),(0.26,0.52),(0.07,0.64),(0.10,0.72),(0.04,0.82),(0,1.0)],segs=10)
+def dome(q) = _dome | scale(seg(q,q[5]-1)*1.05,seg(q,q[5]-1)*1.05,q[4]*0.32) | move(q[0],q[1],q[2]+q[4]*0.71)
+city_trim = join([blk(q,seg(q,t)*1.20,0.05,(t+1)*th(q)-0.05) for q in _TW for t in range(q[5])], [dome(q) for q in _TW if q[7]==0], [cyl(r,0.06,z0=z,segs=16) | scale(1,0.72,1) | move(C[0],C[1]+dy,0) for r,z,dy in [(2.42,0.22,0),(1.51,0.82,0.25)]], box(0.80,0.48,0.07,at=(C[0],8.32,0.54)), box(0.60,0.36,0.10,at=(C[0],8.32,0.62)), box(0.36,0.24,0.12,at=(C[0],8.32,0.72))) | mat("gold", color=(1.0,0.78,0.32), metallic=0.4, roughness=0.3)
+city_roof = join([dome(q) for q in _TW if q[7]==1]) | mat("copper_red", color=(0.62,0.20,0.17), metallic=0.1, roughness=0.5)
+city_windows = join([box(0.055,0.05,th(q)*0.42) | move(q[0]+dx*seg(q,t)*0.5,q[1]-seg(q,t)*(0.5 if q[6]==0 else 0.53),q[2]+(t+0.45)*th(q)) for q in _TW for t in range(q[5]) for dx in ((-0.52,0,0.52) if q[6]==0 else (0,))], box(0.28,0.05,0.42,at=(C[0],8.12,0.05)),
+  [box(0.07,0.05,0.15,at=(C[0]+2.35*cos(a),C[1]+2.35*0.72*sin(a),0.05)) | rot(0,0,degrees(atan2(0.72*sin(a)*1.9,cos(a)))+90,origin=(C[0]+2.35*cos(a),C[1]+2.35*0.72*sin(a),0)) for a in [pi*(1.08+0.84*k/11) for k in range(12)] if abs(cos(a))>0.18]) | mat("window_glow", color=(1,0.80,0.40), emissive=(1,0.66,0.25), emission=2.2)
+
+# ---- palms (x, y, height, lean direction, scale)
+_PM = [(-4.95,4.75,1.9,200,1),(-5.25,1.4,2.1,170,1.05),(-5.15,-2.4,1.9,190,1),(5.0,3.7,2.0,10,1),(4.75,-0.6,1.8,-10,0.95),(4.85,-3.6,2.0,15,1),(-4.55,5.15,1.4,120,0.8),(-5.2,-5.8,1.9,200,1),(-4.35,8.55,0.75,200,0.42),(0.15,8.75,0.7,-20,0.42),(-0.2,8.55,0.6,-60,0.38),(-4.85,9.4,0.7,170,0.42)]
+def ptop(q) = (q[0]+0.55*q[2]*0.5*cos(radians(q[3])), q[1]+0.55*q[2]*0.5*sin(radians(q[3])), G+q[2])
+palm_trunks = join([tube([(q[0],q[1],G-0.1),(q[0]+0.10*q[2]*0.5*cos(radians(q[3])),q[1]+0.10*q[2]*0.5*sin(radians(q[3])),G+q[2]*0.4),ptop(q)],[0.13*q[4],0.09*q[4],0.07*q[4]],segs=7) for q in _PM], [torus(0.10*q[4],0.02*q[4],segs=8,rings=4) | move(q[0]+0.10*q[2]*0.5*cos(radians(q[3]))*f/0.4,q[1]+0.10*q[2]*0.5*sin(radians(q[3]))*f/0.4,G+q[2]*f) for q in _PM if q[4]>0.7 for f in (0.13,0.26,0.4)]) | mat("palm_bark", color=(0.44,0.30,0.25), roughness=1)
+def fr(l, w, d) = sheet([[(l*(u/5), w*v*sin(pi*min((u+0.7)/5.7,1))*(1 if u<5 else 0.15), 0.26*l*sin(pi*0.62*u/5)-d*(u/5)**2-0.10*abs(v)*w/0.13) for v in (-1,0,1)] for u in range(6)], t=0.02)
+_crown = [fr(0.95,0.14,0.55) | rot(0,0,360*k/8+7*sin(k*3)) for k in range(8)]
+_crown2 = [fr(0.72,0.12,0.22) | rot(0,0,360*k/5+20) | move(0,0,0.04) for k in range(5)]
+palms = join([join(_crown) | scale(q[4]) | rot(0,0,q[3]) | move(ptop(q)[0],ptop(q)[1],ptop(q)[2]) for q in _PM]) | mat("palm", color=(0.15,0.40,0.30), roughness=0.9)
+palms_top = join([join(_crown2) | scale(q[4]) | rot(0,0,q[3]) | move(ptop(q)[0],ptop(q)[1],ptop(q)[2]) for q in _PM]) | mat("palm_light", color=(0.30,0.56,0.32), roughness=0.9)
+
+# ---- stone lanterns, rocks, shore life
+_LN = [(-2.7,5.25,1),(1.9,5.3,1),(-4.55,3.35,1),(4.5,2.1,1),(-4.6,0.1,1),(4.45,-2.6,1),(-4.6,-3.5,1),(2.75,5.55,1),(4.35,5.15,1),(-1.9,-7.2,0.8),(1.9,-7.2,0.8)]
+_lp = join(box(0.34,0.34,0.09,z0=0) | bevel(top_rim,0.02), cyl(0.075,0.42,z0=0.05,segs=8), box(0.30,0.30,0.06,z0=0.44), [box(0.04,0.04,0.22,at=(a*0.11,b*0.11,0.60)) for a in (-1,1) for b in (-1,1)], cone(0.25,0.04,0.17,z0=0.70,segs=4) | rot(0,0,45), sphere(0.045,segs=8,rings=6,at=(0,0,0.90)))
+lanterns = join([_lp | scale(q[2]) | rot(0,0,q[0]*40) | move(q[0],q[1],G) for q in _LN]) | mat("setu_b", color=(0.52,0.43,0.41), roughness=1)
+lantern_glow = join([box(0.18,0.18,0.20,at=(0,0,0.59)) | scale(q[2]) | rot(0,0,q[0]*40) | move(q[0],q[1],G) for q in _LN]) | mat("flame", color=(1,0.66,0.25), emissive=(1,0.55,0.16), emission=2.6)
+_rk = icosphere(1,1) | intersect(box(1.55,1.5,1.35) | rot(12,8,20)) | scale(1,0.85,0.8)
+_RC = [(-4.95,2.8,0.30),(-4.65,1.8,0.18),(-4.95,-0.6,0.28),(-5.0,-1.7,0.2),(-4.7,-4.9,0.3),(4.65,4.4,0.28),(4.85,1.5,0.32),(4.5,0.35,0.2),(4.75,-1.5,0.26),(4.6,-5.4,0.3),(-3.4,5.25,0.28),(-3.75,5.0,0.17),(0.4,5.35,0.22),(0.75,5.2,0.13),(-3.98,3.9,0.14),(-4.0,0.75,0.16),(3.98,2.75,0.15),(4.0,-3.5,0.16),(3.95,-0.4,0.12),(-1.0,-7.9,0.25),(-3.9,-7.6,0.3),(3.9,-6.9,0.28),(0.6,-7.0,0.14),(-5.6,5.3,0.35),(1.2,5.7,0.24)]
+rocks = join([_rk | scale(_RC[i][2]) | rot(0,0,i*67) | move(_RC[i][0],_RC[i][1],G+_RC[i][2]*0.28) for i in range(len(_RC))]) | mat("rock", color=(0.42,0.39,0.48), roughness=1)
+_star = extrude2d([((0.10 if k%2==0 else 0.042)*cos(pi*k/5),(0.10 if k%2==0 else 0.042)*sin(pi*k/5)) for k in range(10)], z0=0, z1=0.03)
+_shell = join([cone(0.022,0.05,0.13,segs=5) | scale(1,0.5,1) | rot(0,62,-50+25*k) for k in range(5)])
+shells = join([_star | rot(0,0,q[2]*90) | move(q[0],q[1],G+0.022) for q in [(3.75,4.75,0.2),(-4.15,4.4,0.6),(-4.3,-1.5,0.1),(4.15,-4.5,0.9),(4.3,1.15,0.5),(-2.6,-6.9,0.3),(0.7,-7.6,0.7)]], [_shell | rot(0,0,q[2]*300) | move(q[0],q[1],G+0.03) for q in [(3.2,4.85,0.2),(-4.5,4.05,0.7),(4.4,0.75,0.4),(-3.3,-7.2,0.9),(1.2,-7.8,0.1),(-4.2,-0.9,0.3)]]) | mat("coral", color=(0.92,0.45,0.35), roughness=0.8)
+_bl = cone(0.026,0,0.24,segs=3)
+_tuft = join([_bl | scale(1,1,0.7+0.3*rand(k)) | rot(0,18+16*rand(k,seed=2),72*k) for k in range(5)])
+tufts = join([_tuft | scale(0.8+0.7*q[2]) | rot(0,0,q[2]*360) | move(q[0],q[1],G) for q in pick(21,120,-4.9,4.7,-8.5,5.2) if free(q)]) | mat("palm_light", color=(0.30,0.56,0.32), roughness=0.9)

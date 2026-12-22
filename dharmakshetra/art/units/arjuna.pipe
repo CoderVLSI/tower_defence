@@ -1,0 +1,93 @@
+# Arjuna: peerless archer. Royal blue and gold, tall mukut, Gandiva in the LEFT hand, two quivers.
+clips("idle", "walk", "attack", cast=1.2, victory=1.6, defeat=1.0, once=["cast","defeat"])
+render(size=(480,600), spp=32)
+smooth(50)
+def both(m) = m | mirror(x)
+# a hanging cloth strip through (x,y,z,width) points
+def strip(pts, t=0.013) = sheet(rows=[[(q[0]-q[3]/2,q[1],q[2]),(q[0],q[1]+0.010,q[2]),(q[0]+q[3]/2,q[1],q[2])] for q in pts], t=t)
+def ring(z, r, s=0.8, n=18) = [(r*cos(2*pi*i/n), s*r*sin(2*pi*i/n), z) for i in range(n)]
+S = 1
+HS = 1
+HY = 0
+HZ = 0
+SKIN = (0.60,0.38,0.25)
+GOLD = (1.0,0.74,0.22)
+CLOTH = (0.10,0.28,0.80)
+BROW = 0.0095
+rig = skeleton("biped", 1, names="humanoid", root=true,
+  hips=(0,0,0.30)*S, spine=(0,0,0.35)*S, chest=(0,0,0.41)*S, neck=(0,0,0.52)*S, head=(0,0,0.56)*S, shoulder_l=(0.03,0,0.49)*S, arm_l=(0.095,0,0.485)*S,
+  forearm_l=(0.165,0,0.405)*S, hand_l=(0.225,-0.005,0.33)*S, fingers_l=(0.25,-0.01,0.30)*S, thigh_l=(0.06,0,0.29)*S, shin_l=(0.065,-0.006,0.17)*S, foot_l=(0.07,0.01,0.05)*S, toes_l=(0.072,-0.07,0.02)*S,
+  add=[("sash",(0.05,0.10,0.50),(0.07,0.17,0.40),"chest"), ("sash2",0,(0.08,0.23,0.28),"sash")])
+# timing: attack hits at 0.45 s; every clip starts and ends in the idle stance except defeat
+_p0 = cycle(rig, clip) if clip=="idle" or clip=="walk" else pose(rig)
+_s = 0.8*(bone(_p0,"foot_l")[1]-0.01) if clip=="walk" else 0
+_b = 0.006*sin(2*pi*t/4) if clip=="idle" else 0
+_w = sin(2*pi*t/1.6)
+_h = 0.03*abs(_w)
+_c = keys(t, [(0,0),(0.35,1),(0.8,1),(1.2,0)])
+_d = keys(t, [(0,0),(0.6,1),(1.0,1)])
+# hands go to points (metres) and hold the weapon at a world angle (rx tips it forward, ry sideways, rz turns it)
+# _e keeps every bone keyed in every clip, so no clip inherits a leg or arm from the one played before
+_e = 0 if clip=="walk" else 0.7*sin(2*pi*t/(4 if clip=="idle" else 1.2 if clip=="cast" else 1.6 if clip=="victory" else 1.0))
+_all = ["hips","spine","chest","neck","head"] + [n+s for n in ("shoulder","arm","forearm","hand","thigh","shin","foot","toes","fingers") for s in ("_l","_r")]
+def hold(q, r, rt, l, lt) = reach(reach(pose(q, [(n,_e) for n in _all], move=(0,0,0.002*_e)), "hand_r", r, bend=(-0.6,1,-0.3), turn=rt), "hand_l", l, bend=(0.6,1,-0.3), turn=lt)
+# archery: left arm straight ahead with the bow upright, right hand draws to the cheek, looses at 0.45 s
+_a = keys(t, [(0,0),(0.18,1),(0.72,1),(1.0,0)])
+_LR = (0.275,-0.08,0.41)
+_RR = (-0.235,-0.03,0.33)
+_draw = keys(t, [(0,_RR),(0.18,(-0.06,-0.20,0.50)),(0.40,(-0.125,-0.055,0.535)),(0.45,(-0.125,-0.055,0.535)),(0.52,(-0.19,0.06,0.56)),(0.72,(-0.19,0.05,0.54)),(1.0,_RR)])
+p = hold(pose(rig, spine=(0,0,-30*_a), chest=(0,0,-28*_a), head=(0,0,58*_a)), _draw, (0,0,0), keys(t,[(0,_LR),(0.18,(-0.04,-0.28,0.50)),(0.72,(-0.04,-0.28,0.50)),(1.0,_LR)]), (0,9*(1-_a),65*(1-_a))) if clip=="attack" else (
+  hold(pose(rig, spine=(-10*_c,0,-25*_c), chest=(0,0,-28*_c), head=(-14*_c,0,50*_c)), keys(t,[(0,_RR),(0.3,(-0.06,-0.19,0.56)),(0.7,(-0.14,-0.02,0.52)),(0.8,(-0.20,0.06,0.50)),(1.2,_RR)]), (0,0,0), keys(t,[(0,_LR),(0.3,(-0.03,-0.24,0.62)),(0.85,(-0.03,-0.24,0.62)),(1.2,_LR)]), (-48*_c,9*(1-_c),65*(1-_c))) if clip=="cast" else
+  hold(pose(rig, chest=(-6,0,0), head=(-6,0,6*_w), move=(0,0,_h)), (-0.19,-0.08,0.36+_h), (0,0,0), (0.30,-0.05,0.60+_h), (0,6*_w,72)) if clip=="victory" else
+  hold(pose(rig, spine=20*_d, head=24*_d, thigh_l=88*_d, shin_l=-88*_d, shin_r=-88*_d, foot_r=-55*_d, move=(0,0,-0.125*_d)), keys(t,[(0,_RR),(0.6,(-0.02,-0.20,0.27)),(1,(-0.02,-0.20,0.27))]), (0,0,0), keys(t,[(0,_LR),(0.6,(0.25,-0.10,0.20)),(1,(0.25,-0.10,0.20))]), (82*_d,9-9*_d,65-45*_d)) if clip=="defeat" else
+  hold(_p0, (-0.235,-0.03+_s,0.33+_b), (0,0,0), (0.275,-0.08-0.4*_s,0.41+_b), (0,9,65)))
+# feet: planted in the attack, walked into the kneel in defeat (never through the ground)
+_k1 = pose(rig, thigh_l=88, shin_l=-88, shin_r=-88, move=(0,0,-0.125))
+_u = _d if clip=="defeat" else 0
+def foot(q, n, up, rx) = reach(q, n, (bone(pose(rig),n)[0], bone(pose(rig),n)[1]*(1-_u)+bone(_k1,n)[1]*_u, bone(pose(rig),n)[2]*(1-_u)+(bone(_k1,n)[2])*_u+up*sin(pi*_u)), bend=(0,-1,0), turn=(rx,0,0))
+p = foot(foot(p, "foot_l", 0.0, 0), "foot_r", 0.055, 143*_u) if clip=="attack" or clip=="defeat" else p
+p = jiggle(p, ["sash"], stiffness=2.6, damping=0.25, bend=35)
+
+# body
+TRIM = ["hips","spine","chest","shoulder_l","shoulder_r","forearm_l","forearm_r","hand_l","hand_r","shin_l","shin_r","foot_l","foot_r"]
+torso = join(loft([ring(q[0],q[1]) for q in spline([(0.27,0.085),(0.33,0.092),(0.41,0.118),(0.48,0.108),(0.54,0.05)],3)]),
+  both(tube([(0.05,0,0.475),(0.10,0,0.472),(0.165,0,0.402),(0.225,-0.005,0.33)], [0.05,0.052,0.040,0.034], segs=12))) | remesh(0.018) | scale(S) | bind(p) | mat("skin", color=SKIN, roughness=0.6)
+dhoti = join(loft([ring(q[0],q[1],0.9) for q in [(0.20,0.135),(0.25,0.130),(0.31,0.105),(0.335,0.098)]]),
+  both(tube([(0.06,0,0.27),(0.066,-0.005,0.17),(0.07,0.005,0.10)], [0.072,0.066,0.040], segs=12))) | remesh(0.018) | scale(S) | bind(p, ["hips","thigh_l","shin_l","thigh_r","shin_r"]) | mat("cloth", color=CLOTH, roughness=0.85)
+_foot = join(tube([(0.07,0.008,0.12),(0.07,0.008,0.04)], [0.034,0.034], segs=10), tube([(0.07,0.012,0.034),(0.072,-0.05,0.032),(0.073,-0.085,0.028)], [0.036,0.042,0.028], segs=10)) | cut(box(1,1,0.2,z0=-0.2))
+limbs = join(both(_foot), both(sphere(0.043, segs=12, rings=8, at=(0.235,-0.01,0.318)))) | scale(S) | bind(p, ["foot_l","toes_l","foot_r","toes_r","hand_l","hand_r"]) | mat("skin", color=SKIN, roughness=0.6)
+armour = join(loft([ring(z,r,0.86,20) for z,r in [(0.325,0.106),(0.345,0.103),(0.41,0.128),(0.465,0.122),(0.497,0.100)]]),
+  torus(0.108,0.018,segs=18,rings=6) | scale(1,0.88,1) | move(0,0,0.325), torus(0.085,0.016,segs=18,rings=6) | rot(14,0,0) | move(0,-0.01,0.505),
+  both(sphere(0.062,segs=12,rings=8) | scale(1.05,1,0.7) | move(0.112,0,0.492)), both(torus(0.040,0.013,segs=12,rings=6) | rot(0,-38,0) | move(0.207,-0.004,0.350)),
+  both(torus(0.044,0.010,segs=12,rings=6) | move(0.070,0.005,0.095))) | bind(p, TRIM) | mat("gold", color=GOLD, metallic=0.4, roughness=0.32)
+sash = join(tube([(-0.115,-0.01,0.505),(-0.05,-0.115,0.455),(0.05,-0.122,0.385),(0.115,-0.03,0.335)], 0.022, segs=8), strip([(0.055,0.080,0.500,0.05),(0.060,0.112,0.475,0.07),(0.066,0.150,0.410,0.09),(0.072,0.185,0.340,0.11),(0.078,0.220,0.265,0.13)])) | bind(p, ["chest","sash","sash2"]) | mat("cloth", color=(0.14,0.36,0.95), roughness=0.75)
+# head: every head piece is modelled on Nakula's head, then hd() places it
+def hd(m) = m | scale(HS) | move(0,HY,HZ)
+head = hd(join(sphere(0.2, segs=24, rings=14) | scale(1,0.92,0.98) | move(0,0,0.745), both(sphere(0.045,segs=10,rings=6,at=(0.195,0.01,0.73))), sphere(0.022,segs=8,rings=6,at=(0,-0.192,0.715)))) | bind(p, "head") | mat("skin", color=SKIN, roughness=0.6)
+whites = hd(both(sphere(0.042, segs=12, rings=8) | scale(1,0.4,1.1) | move(0.075,-0.168,0.752))) | bind(p,"head") | mat("white", color=(0.98,0.97,0.93), roughness=0.3)
+_pupils = both(sphere(0.025, segs=10, rings=6) | scale(1,0.4,1.25) | move(0.072,-0.184,0.750))
+_brows = both(tube([(0.035,-0.182,0.808),(0.075,-0.178,0.822),(0.115,-0.158,0.812)], BROW, segs=6))
+_tilak = box(0.013,0.012,0.055,at=(0,-0.178,0.835)) | rot(-14,0,0,origin=(0,-0.178,0.835))
+_cap = sphere(0.21, segs=22, rings=12) | scale(1,0.95,0.98) | move(0,0.022,0.76) | cut(box(0.6,0.3,0.6,at=(0,-0.23,0.70)))
+_smile = tube([(-0.040,-0.182,0.672),(0,-0.190,0.662),(0.040,-0.182,0.672)], [0.004,0.0075,0.004], segs=6)
+dark = hd(join(_pupils, _brows, _smile, _cap, sphere(0.12,segs=14,rings=8,at=(0,0.09,0.62)))) | bind(p,"head") | mat("hair", color=(0.07,0.05,0.05), roughness=0.4)
+# tall tapering mukut with a pointed front plate
+crown = hd(join(torus(0.198,0.022,segs=24,rings=8) | scale(1,0.95,1) | move(0,0.005,0.865), revolve([(0,0.86),(0.190,0.86),(0.200,0.905),(0.168,0.93),(0.160,0.985),(0.132,1.00),(0.126,1.06),(0.098,1.075),(0.090,1.125),(0.062,1.14),(0.045,1.185),(0.018,1.20),(0.026,1.225),(0,1.265)],segs=20) | move(0,0.01,0),
+  extrude2d([(-0.060,0),(0.060,0),(0.075,0.06),(0.035,0.09),(0,0.165),(-0.035,0.09),(-0.075,0.06)],0.022) | rot(90,0,0) | rot(-12,0,0) | move(0,-0.178,0.875), both(extrude2d([(-0.035,0),(0.035,0),(0.04,0.05),(0,0.12),(-0.04,0.05)],0.018) | rot(90,0,0) | rot(-12,0,0) | rot(0,0,52) | move(0.150,-0.115,0.875)),
+  both(torus(0.030,0.013,segs=12,rings=6) | rot(0,90,0) | move(0.215,0.01,0.675)), _tilak)) | bind(p,"head") | mat("gold", color=GOLD, metallic=0.4, roughness=0.3)
+gem = hd(join(sphere(0.032,segs=10,rings=8) | scale(1,0.5,1.35) | move(0,-0.212,0.925), both(sphere(0.02,segs=8,rings=6) | scale(1,0.6,1.3) | move(0.163,-0.130,0.92)))) | bind(p,"head") | mat("gem", color=(0.15,0.45,1.0), emissive=(0.15,0.45,1.0), emission=0.6, roughness=0.1)
+# Gandiva: recurved, upright in the left hand, belly toward -y
+def bow(z) = (0.24, z[0]-0.01, z[1]+0.315)
+_limb = [(-0.015,0.05),(0.000,0.12),(0.045,0.21),(0.095,0.28),(0.115,0.335)]
+def ud(m) = join(m, m | move(0,0,-0.315) | scale(1,1,-1) | move(0,0,0.315))
+gandiva = join(tube([bow(q) for q in [(-0.006,-0.075),(-0.016,-0.04),(-0.010,0),(-0.016,0.04),(-0.006,0.075)]],[0.030,0.026,0.019,0.026,0.030],segs=10),
+  ud(tube([bow(q) for q in [(0.112,0.315),(0.112,0.352),(0.080,0.385),(0.040,0.392)]],[0.023,0.021,0.016,0.008],segs=8)), ud(sphere(0.029,segs=10,rings=6,at=bow((0.040,0.205))) | scale(1,1,1))) | bind(p,"hand_l") | mat("gold", color=GOLD, metallic=0.4, roughness=0.3)
+glow = join(ud(tube([bow(q) for q in spline(_limb,2)],0.021,segs=8)), tube([bow((0.108,-0.35)),bow((0.108,0.35))],0.0045,segs=5)) | bind(p,"hand_l") | mat("glow", color=(0.25,0.62,1.0), emissive=(0.20,0.55,1.0), emission=1.3, roughness=0.3)
+# two quivers in a V on the back
+def qv(m) = both(m | rot(0,32,0) | move(0.125,0.165,0.47))
+quiver = qv(tube([(0,0,-0.19),(0,0,0.13)],[0.036,0.048],segs=12)) | bind(p,"chest") | mat("cloth", color=(0.07,0.18,0.55), roughness=0.7)
+rims = qv(join(torus(0.046,0.011,segs=12,rings=6) | move(0,0,0.12), torus(0.038,0.010,segs=12,rings=6) | move(0,0,-0.16), join([box(0.034,0.006,0.075) | rot(0,0,50*i) | move(0.022*cos(2.1*i),0.022*sin(2.1*i),0.205) for i in range(3)]), join([cyl(0.006,0.1,segs=5) | move(0.022*cos(2.1*i),0.022*sin(2.1*i),0.15) for i in range(3)]))) | bind(p,"chest") | mat("gold", color=GOLD, metallic=0.4, roughness=0.35)
+
+world(top=(0.45,0.62,0.85), horizon=(0.93,0.90,0.80), strength=0.9)
+sun(dir=(0.5,0.8,-1), strength=3)
+camera((0.9,-2.6,1.1), (0,0,0.56), fov=30)

@@ -1,0 +1,67 @@
+# Kumbhakarna: the gigantic sleeper. Vast belly, heavy eyelids, bushy brows and moustache, bronze, an enormous club.
+clips("idle", "walk", attack=1.2, cast=1.4, victory=2.0, defeat=1.2, once=["attack","cast","defeat"])
+render(size=(480,600), spp=32)
+smooth(50)
+rig = skeleton("biped", 1, names="humanoid", root=true,
+  hips=(0,0.02,0.28), spine=(0,0.02,0.36), chest=(0,0.02,0.48), neck=(0,0,0.68), head=(0,-0.03,0.71), shoulder_l=(0.06,0.01,0.63), arm_l=(0.255,0.01,0.60),
+  forearm_l=(0.375,0,0.46), hand_l=(0.445,-0.02,0.33), fingers_l=(0.465,-0.03,0.28), thigh_l=(0.14,0.01,0.25), shin_l=(0.155,0,0.15), foot_l=(0.165,0.02,0.05), toes_l=(0.17,-0.10,0.02),
+  add=[("belly",(0,-0.05,0.36),(0,-0.26,0.33),"spine"), ("topknot",(0,0.05,1.10),(0,0.08,1.20),"head")])
+_w = sin(2*pi*t/2)
+_i = sin(2*pi*t/4)
+_a = keys(t, [(0,0),(0.46,-1),(0.62,1,"in"),(0.82,1),(1.2,0)])
+_up = max(-_a,0)
+_dn = max(_a,0)
+_c = keys(t, [(0,0),(0.45,1),(0.68,0,"in"),(1.4,0)])
+_s = keys(t, [(0.45,0),(0.68,1,"in"),(0.95,1),(1.4,0)])
+_u = keys(t, [(0,0),(0.45,1),(0.95,1),(1.4,0)])
+_d = keys(t, [(0,0),(0.6,1,"in"),(1.2,1)])
+_f = keys(t, [(0.4,0),(1.05,1,"bounce"),(1.2,1)])
+_ready = pose(rig, arm_r=(-14,10,0), forearm_r=62, arm_l=(-6,-8,0), forearm_l=22)
+_hold = pose(cycle(rig, "walk" if clip=="walk" else "idle", style=0.8), arm_r=(-14,10,0), forearm_r=62, arm_l=(-6,-8,0), forearm_l=22, hips=(0,5*sin(2*pi*t/1.1) if clip=="walk" else 0,0), head=(5+4*_i if clip=="idle" else 0,5 if clip=="idle" else 0,0), belly=(3*_i if clip=="idle" else 0,0,0))
+_attack = pose(_ready, arm_r=(-112*_up-40*_dn,34*_up-22*_dn,0), forearm_r=-20*_up-42*_dn, hand_r=-38*_dn, chest=(-8*_up+16*_dn,0,-20*_up+22*_dn), spine=-6*_up+14*_dn, head=(6*_up-14*_dn,0,12*_up-12*_dn), arm_l=(20*_dn-20*_up,-24*_up-10*_dn,0),
+    thigh_l=14*_dn, shin_l=-14*_dn, thigh_r=-10*_dn, move=(0,0.03*_up-0.05*_dn,0))
+_cast = pose(_ready, arm_r=(-22*_u,44*_u-8*_s,0), hand_r=(-4*_u,0,-66*_u), arm_l=(0,-64*_c-26*_s,0), forearm_r=(28*_u,0,0), forearm_l=(-30*_c,-20*_c,0), chest=-10*_c+12*_s, spine=-6*_c+14*_s, head=-8*_c-8*_s, thigh_r=70*_c, shin_r=-60*_c, foot_r=10*_c, hips=(0,-7*_c,0), move=(0.03*_c,0,0.02*_c), belly=-6*_c+10*_s)
+_victory = pose(_ready, arm_l=(-30,-62-6*_w,0), forearm_l=(-40,-36,0), arm_r=(-22,44+5*_w,0), forearm_r=(28,0,0), hand_r=(-4,0,-66), chest=-12-4*_w, spine=-6, head=(-10-4*_w,-8,0), belly=6*_w)
+_defeat = pose(_ready, thigh_l=(-82*_d,0,16*_d), thigh_r=(-80*_d,0,-16*_d), shin_l=(8*_d,0,0), shin_r=(6*_d,0,0), hips=-8*_d, spine=(12*_f,0,0), chest=(10*_f,8*_f,0), head=(20*_f,16*_f,0), arm_l=(-18*_f,-14*_f,0), forearm_l=-10*_f, arm_r=(2*_f,10*_f,0), forearm_r=-56*_f, hand_r=(24*_f,0,-34*_f), move=(0,0.05*_d,-0.165*_d))
+p = _attack if clip=="attack" else _cast if clip=="cast" else _victory if clip=="victory" else _defeat if clip=="defeat" else _hold
+p = jiggle(p, ["topknot"], stiffness=2.4, damping=0.3, bend=24, gravity=0)
+
+def both(m) = m | mirror(x)
+def ring(z, r, s=0.85, y=0) = [(r*cos(2*pi*i/26), y+s*r*sin(2*pi*i/26), z) for i in range(26)]
+SKIN = (0.50,0.43,0.35)
+BRONZE = (0.74,0.45,0.16)
+HAIR = (0.17,0.08,0.06)
+# vast body
+_torso = join(loft([ring(q[0],q[1],1.0-0.55*max(0,q[0]-0.40),q[2]) for q in spline([(0.19,0.17,0.01),(0.25,0.245,-0.02),(0.36,0.300,-0.045),(0.47,0.290,-0.035),(0.58,0.245,-0.005),(0.66,0.155,0),(0.71,0.09,0)],3)]),
+  both(tube([(0.12,0.01,0.61),(0.25,0.01,0.595),(0.375,0,0.46),(0.445,-0.02,0.33)], [0.10,0.112,0.085,0.072], segs=14)), both(sphere(0.082,segs=14,rings=10,at=(0.455,-0.025,0.30))), sphere(0.022,segs=8,rings=6,at=(0,-0.347,0.36))) | remesh(0.036)
+_legs = both(join(tube([(0.14,0.01,0.27),(0.155,0,0.15),(0.165,0.015,0.06)], [0.125,0.105,0.078], segs=14), tube([(0.165,0.03,0.045),(0.17,-0.06,0.045),(0.174,-0.125,0.036)], [0.068,0.080,0.050], segs=12)) | cut(box(1.4,1.4,0.2,z0=-0.2)))
+body = join(_torso, _legs) | bind(p, ["hips","spine","chest","neck","belly","shoulder_l","arm_l","forearm_l","hand_l","shoulder_r","arm_r","forearm_r","hand_r","thigh_l","shin_l","foot_l","toes_l","thigh_r","shin_r","foot_r","toes_r"]) | mat("skin", color=SKIN, roughness=0.65)
+# head: broad, jowly
+head = join(sphere(0.205,segs=26,rings=18) | scale(1.05,0.95,0.92) | move(0,-0.03,0.93), sphere(0.17,segs=20,rings=12) | scale(1.28,1,0.72) | move(0,-0.055,0.835), sphere(0.050,segs=12,rings=8) | scale(1.25,0.95,0.9) | move(0,-0.235,0.885), both(sphere(0.055,segs=12,rings=8) | scale(0.6,1,1.25) | move(0.222,-0.01,0.90)), both(sphere(0.052,segs=12,rings=8) | scale(1.2,0.6,0.9) | move(0.088,-0.192,0.940))) | remesh(0.027) | bind(p,"head") | mat("skin", color=SKIN, roughness=0.65)
+# sleepy face: half-moon eyes under heavy lids
+eyes = both(sphere(0.047, segs=14, rings=10) | scale(1.08,0.5,0.85) | rot(0,0,10) | move(0.088,-0.218,0.938)) | bind(p,"head") | mat("glow", color=(1.0,0.62,0.14), emissive=(1.0,0.45,0.05), emission=0.8)
+lids = both(sphere(0.054, segs=16, rings=12) | scale(1.10,0.56,0.95) | cut(box(0.2,0.2,0.1,at=(0,0,-0.052))) | rot(0,6,10) | move(0.088,-0.219,0.938)) | bind(p,"head") | mat("lid", color=(0.38,0.30,0.27), roughness=0.7)
+_brow = tube([(0.022,-0.225,0.990),(0.065,-0.236,1.012),(0.125,-0.212,1.010),(0.195,-0.150,0.972)], [0.022,0.034,0.030,0.006], segs=9)
+_stache = tube(spline([(0.0,-0.262,0.840),(0.065,-0.255,0.828),(0.135,-0.215,0.800),(0.190,-0.165,0.775),(0.225,-0.140,0.800)],3), [0.026,0.032,0.036,0.038,0.038,0.036,0.034,0.031,0.027,0.022,0.016,0.009,0.003], segs=9)
+_hair = join(sphere(0.215,segs=22,rings=12) | scale(1.05,0.95,0.93) | move(0,0.005,0.945) | cut(box(0.8,0.4,0.8,at=(0,-0.275,0.90))), [tube([(0.17*sin(a),0.05+0.12*cos(a),0.90),(0.225*sin(a),0.06+0.185*cos(a),0.80),(0.245*sin(a),0.06+0.215*cos(a),0.70)], [0.060,0.052,0.004], segs=6) for a in (-1.35,-0.85,-0.3,0.3,0.85,1.35)])
+hair = join(both(_brow), both(_stache), _hair) | bind(p,"head") | mat("hair", color=HAIR, roughness=0.75)
+knot = join(sphere(0.075,segs=14,rings=10) | scale(1,1,0.9) | move(0,0.05,1.155), both(tube([(0.02,0.06,1.19),(0.05,0.08,1.25),(0.09,0.10,1.23)], [0.032,0.022,0.003], segs=7))) | bind(p,"topknot") | mat("hair", color=HAIR, roughness=0.75)
+mouth = join(sphere(0.040,segs=12,rings=8) | scale(1.2,0.4,0.6) | move(0,-0.222,0.785), both(sphere(0.017,segs=8,rings=6) | scale(1,0.5,0.7) | move(0.088,-0.241,0.921))) | bind(p,"head") | mat("dark", color=(0.13,0.06,0.05), roughness=0.5)
+_tusk = tube([(0.066,-0.212,0.775),(0.080,-0.248,0.795),(0.088,-0.262,0.840)], [0.020,0.018,0.002], segs=8)
+_horn = tube(spline([(0.13,0.0,1.05),(0.20,0.0,1.10),(0.245,-0.02,1.17),(0.235,-0.04,1.23)],3), [0.044,0.043,0.040,0.036,0.031,0.026,0.020,0.014,0.008,0.003], segs=9)
+ivory = both(join(_tusk,_horn)) | bind(p,"head") | mat("ivory", color=(0.88,0.80,0.62), roughness=0.45)
+# bronze jewellery
+collar = join(torus(0.178,0.026,segs=20,rings=7) | scale(1,0.95,1) | rot(17,0,0) | move(0,-0.018,0.655), [sphere(0.030,segs=8,rings=6,at=(0.195*sin(a),-0.022-0.190*cos(a),0.612-0.04*cos(a))) for a in (-0.7,-0.35,0,0.35,0.7)]) | bind(p,"chest") | mat("bronze", color=BRONZE, metallic=0.55, roughness=0.4)
+bronze = join(
+  both(torus(0.110,0.024,segs=16,rings=8) | rot(0,-44,0) | move(0.305,0.005,0.540)), both(torus(0.082,0.022,segs=14,rings=8) | rot(0,-30,0) | move(0.420,-0.012,0.375)), both(torus(0.088,0.020,segs=14,rings=8) | move(0.163,0.013,0.085))) | bind(p, ["arm_l","forearm_l","arm_r","forearm_r","shin_l","shin_r"]) | mat("bronze", color=BRONZE, metallic=0.55, roughness=0.4)
+rings = join(both(torus(0.040,0.013,segs=12,rings=6) | rot(0,90,0) | move(0.235,-0.01,0.805)), torus(0.082,0.018,segs=16,rings=6) | move(0,0.045,1.105)) | bind(p,"head") | mat("bronze", color=BRONZE, metallic=0.55, roughness=0.4)
+# loincloth, held up by a rope of bronze
+cloth = join(loft([ring(0.135,0.300,0.92),ring(0.19,0.295,0.95,-0.005),ring(0.255,0.268,0.97,-0.022),ring(0.285,0.268,0.97,-0.025)]), torus(0.276,0.030,segs=26,rings=8) | scale(1,0.97,1) | move(0,-0.025,0.270), box(0.15,0.022,0.19) | subdivide(2) | rot(-4,0,0) | move(0,-0.300,0.190)) | bind(p, ["hips","thigh_l","thigh_r"]) | mat("cloth", color=(0.62,0.22,0.14), roughness=0.9)
+# club: a tree trunk bound in bronze, pointing forward (-y) from the right hand
+club = join(revolve([(0,0),(0.030,0.0),(0.032,0.18),(0.050,0.26),(0.105,0.40),(0.125,0.56),(0.112,0.68),(0.060,0.735),(0,0.745)],segs=14), sphere(0.045,segs=10,rings=8)) | rot(90,0,0) | move(-0.460,0.13,0.305) | bind(p,"hand_r") | mat("wood_dark", color=(0.33,0.21,0.13), roughness=0.85)
+_stud = [cone(0.026,0.003,0.055) | rot(0,90,0) | move(0.140-0.014*k,0,0) | rot(0,0,60*n+30*k) | move(0,0,0.50+0.10*k) for n in range(6) for k in (0,1)]
+studs = join(torus(0.106,0.018,segs=16,rings=6) | move(0,0,0.40), torus(0.123,0.016,segs=16,rings=6) | move(0,0,0.625), _stud) | rot(90,0,0) | move(-0.460,0.13,0.305) | bind(p,"hand_r") | mat("bronze", color=BRONZE, metallic=0.55, roughness=0.4)
+
+world(top=(0.45,0.62,0.85), horizon=(0.93,0.90,0.80), strength=0.9)
+sun(dir=(0.5,0.8,-1), strength=3)
+camera((0.9,-2.6,1.1), (0,0,0.56), fov=30)

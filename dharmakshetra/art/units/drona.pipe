@@ -1,0 +1,84 @@
+# Drona: the teacher. Long white beard, white topknot, cream robes, sacred thread, astra staff with a glowing tip.
+clips("idle", "walk", "attack", cast=1.2, victory=1.6, defeat=1.0, once=["cast","defeat"])
+render(size=(480,600), spp=32)
+smooth(50)
+def both(m) = m | mirror(x)
+# a hanging cloth strip through (x,y,z,width) points
+def strip(pts, t=0.013) = sheet(rows=[[(q[0]-q[3]/2,q[1],q[2]),(q[0],q[1]+0.010,q[2]),(q[0]+q[3]/2,q[1],q[2])] for q in pts], t=t)
+def ring(z, r, s=0.8, n=18) = [(r*cos(2*pi*i/n), s*r*sin(2*pi*i/n), z) for i in range(n)]
+S = 1.03
+HS = 1.03
+HY = 0
+HZ = 0.005
+SKIN = (0.70,0.47,0.32)
+BROW = 0.014
+rig = skeleton("biped", 1, names="humanoid", root=true,
+  hips=(0,0,0.30)*S, spine=(0,0,0.35)*S, chest=(0,0,0.41)*S, neck=(0,0,0.52)*S, head=(0,0,0.56)*S, shoulder_l=(0.03,0,0.49)*S, arm_l=(0.095,0,0.485)*S,
+  forearm_l=(0.165,0,0.405)*S, hand_l=(0.225,-0.005,0.33)*S, fingers_l=(0.25,-0.01,0.30)*S, thigh_l=(0.06,0,0.29)*S, shin_l=(0.065,-0.006,0.17)*S, foot_l=(0.07,0.01,0.05)*S, toes_l=(0.072,-0.07,0.02)*S,
+  add=[("sash",(0.05,0.10,0.50),(0.07,0.16,0.40),"chest"), ("sash2",0,(0.08,0.20,0.27),"sash"), ("hem1",(0,0,0.30),(0,-0.06,0.20),"hips"), ("hem2",0,(0,0,0.10),"hem1"), ("hem",0,(0,0,0.02),"hem2")])
+# timing: attack hits at 0.45 s; every clip starts and ends in the idle stance except defeat
+_p0 = cycle(rig, clip, style=0.55) if clip=="idle" or clip=="walk" else pose(rig)
+_s = 0.8*(bone(_p0,"foot_l")[1]-0.01) if clip=="walk" else 0
+_b = 0.006*sin(2*pi*t/4) if clip=="idle" else 0
+_w = sin(2*pi*t/1.6)
+_h = 0.03*abs(_w)
+_c = keys(t, [(0,0),(0.35,1),(0.8,1),(1.2,0)])
+_d = keys(t, [(0,0),(0.6,1),(1.0,1)])
+# hands go to points (metres) and hold the weapon at a world angle (rx tips it forward, ry sideways, rz turns it)
+# _e keeps every bone keyed in every clip, so no clip inherits a leg or arm from the one played before
+_e = 0 if clip=="walk" else 0.7*sin(2*pi*t/(4 if clip=="idle" else 1.2 if clip=="cast" else 1.6 if clip=="victory" else 1.0))
+_all = ["hips","spine","chest","neck","head"] + [n+s for n in ("shoulder","arm","forearm","hand","thigh","shin","foot","toes","fingers") for s in ("_l","_r")]
+def hold(q, r, rt, l, lt) = reach(reach(pose(q, [(n,_e) for n in _all], move=(0,0,0.002*_e)), "hand_r", r, bend=(-0.6,1,-0.3), turn=rt), "hand_l", l, bend=(0.6,1,-0.3), turn=lt)
+_LR = (0.245,-0.05,0.35)
+_RR = (-0.285,-0.08,0.40)
+# astra gesture: gather, then thrust staff and open palm forward at 0.45 s
+_y = keys(t, [(0,0),(0.26,1),(0.32,1),(0.45,-1),(0.68,-1),(1.0,0)])
+p = hold(pose(rig, spine=(-7*_y,0,10*_y), chest=(-8*_y,0,10*_y), head=(8*_y,0,-18*_y)), keys(t,[(0,_RR),(0.26,(-0.27,0.03,0.46)),(0.32,(-0.27,0.03,0.46)),(0.45,(-0.13,-0.27,0.48)),(0.68,(-0.13,-0.27,0.48)),(1.0,_RR)]), keys(t,[(0,(0,-7,0)),(0.26,(-18,-8,0)),(0.32,(-18,-8,0)),(0.45,(52,0,0)),(0.68,(52,0,0)),(1.0,(0,-7,0))]),
+    keys(t,[(0,_LR),(0.26,(0.22,-0.10,0.48)),(0.32,(0.22,-0.10,0.48)),(0.45,(0.13,-0.28,0.52)),(0.68,(0.13,-0.28,0.52)),(1.0,_LR)]), (0,0,0)) if clip=="attack" else (
+  hold(pose(rig, spine=-5*_c, chest=-6*_c, head=-10*_c, move=(0,0,0.03*_c)), keys(t,[(0,_RR),(0.35,(-0.30,-0.08,0.62)),(0.8,(-0.30,-0.08,0.62)),(1.2,_RR)]), (0,-7-6*_c+6*_c*sin(12*t),0), keys(t,[(0,_LR),(0.35,(0.28,-0.10,0.63)),(0.8,(0.28,-0.10,0.63)),(1.2,_LR)]), (0,0,0)) if clip=="cast" else
+  hold(pose(rig, chest=(3+3*_w,0,0), head=(4+5*_w,0,0)), (-0.285,-0.08,0.44+0.015*_w), (0,-8,0), (0.24,-0.14,0.55+0.02*_w), (0,0,0)) if clip=="victory" else
+  hold(pose(rig, spine=18*_d, head=20*_d, thigh_l=72*_d, thigh_r=72*_d, shin_l=-155*_d, shin_r=-155*_d, foot_l=-60*_d, foot_r=-60*_d, move=(0,0.03*_d,-0.180*_d)), keys(t,[(0,_RR),(0.6,(-0.26,-0.15,0.40)),(1,(-0.26,-0.15,0.40))]), (0,-7,0), keys(t,[(0,_LR),(0.6,(0.12,-0.20,0.28)),(1,(0.12,-0.20,0.28))]), (0,0,0)) if clip=="defeat" else
+  hold(_p0, (-0.285,-0.08-0.4*_s,0.40+_b), (0,-7,0), (0.245,-0.05-_s,0.35+_b), (0,0,0)))
+# feet: planted in the attack, walked into the kneel in defeat (never through the ground)
+_k1 = pose(rig, thigh_l=72, thigh_r=72, shin_l=-155, shin_r=-155, move=(0,0.03,-0.180))
+_u = _d if clip=="defeat" else 0
+def foot(q, n, up, rx) = reach(q, n, (bone(pose(rig),n)[0], bone(pose(rig),n)[1]*(1-_u)+bone(_k1,n)[1]*_u, bone(pose(rig),n)[2]*(1-_u)+(bone(_k1,n)[2])*_u+up*sin(pi*_u)), bend=(0,-1,0), turn=(rx,0,0))
+p = foot(foot(p, "foot_l", 0.055, 143*_u), "foot_r", 0.055, 143*_u) if clip=="attack" or clip=="defeat" else p
+# the hem of the robe stays level on the ground while the hips move (hem1 and hem2 only fold to let it)
+p = reach(p, "hem", (0,0,0.10+(0.03*_c if clip=="cast" else 0)), bend=(0,-1,0), turn=(0,0,0))
+p = jiggle(p, ["sash"], stiffness=2.4, damping=0.3, bend=25)
+
+# body
+torso = join(loft([ring(q[0],q[1]) for q in spline([(0.27,0.085),(0.33,0.092),(0.41,0.118),(0.48,0.108),(0.54,0.05)],3)]),
+  both(tube([(0.05,0,0.475),(0.10,0,0.472),(0.165,0,0.402),(0.225,-0.005,0.33)], [0.05,0.052,0.040,0.034], segs=12))) | remesh(0.018) | scale(S) | bind(p) | mat("skin", color=SKIN, roughness=0.6)
+robe = join(loft([ring(q[0],q[1],0.88) for q in [(0.045,0.178),(0.09,0.172),(0.16,0.156),(0.24,0.135),(0.31,0.110),(0.345,0.104)]])) | remesh(0.024) | scale(S) | bind(p, ["hips","hem"]) | mat("cloth", color=(0.96,0.92,0.80), roughness=0.9)
+_foot = join(tube([(0.07,0.008,0.12),(0.07,0.008,0.04)], [0.034,0.034], segs=10), tube([(0.07,0.012,0.034),(0.072,-0.05,0.032),(0.073,-0.085,0.028)], [0.036,0.042,0.028], segs=10)) | cut(box(1,1,0.2,z0=-0.2))
+limbs = join(both(_foot), both(sphere(0.043, segs=12, rings=8, at=(0.235,-0.01,0.318)))) | scale(S) | bind(p, ["foot_l","toes_l","foot_r","toes_r","hand_l","hand_r"]) | mat("skin", color=SKIN, roughness=0.6)
+# shawl over the left shoulder, trailing behind
+shawl = join(tube([(-0.105,-0.03,0.335),(-0.045,-0.112,0.385),(0.045,-0.112,0.445),(0.105,-0.045,0.510),(0.105,0.050,0.515)], [0.028,0.036,0.042,0.040,0.034], segs=8), strip([(0.085,0.070,0.520,0.09),(0.085,0.115,0.480,0.11),(0.085,0.150,0.410,0.13),(0.088,0.180,0.330,0.145),(0.092,0.210,0.250,0.16)])) | scale(S) | bind(p, ["chest","spine","sash","sash2"]) | mat("cloth", color=(0.99,0.98,0.94), roughness=0.9)
+trim = join(loft([ring(z,r,0.88,20) for z,r in [(0.045,0.185),(0.080,0.180)]]), torus(0.110,0.018,segs=18,rings=6) | scale(1,0.88,1) | move(0,0,0.335), box(0.055,0.012,0.24) | rot(-10,0,0) | move(0,-0.140,0.205)) | scale(S) | bind(p, ["hips","hem"]) | mat("maroon", color=(0.62,0.16,0.12), roughness=0.8)
+# sacred thread and rudraksha
+thread = join(tube([(0.095,-0.035,0.512),(0.035,-0.108,0.46),(-0.05,-0.118,0.40),(-0.108,-0.02,0.35)],0.007,segs=6), both(torus(0.044,0.012,segs=12,rings=6) | rot(0,-38,0) | move(0.207,-0.004,0.350)), both(torus(0.052,0.011,segs=12,rings=6) | rot(0,-42,0) | move(0.140,0,0.436))) | scale(S) | bind(p) | mat("gold", color=(0.95,0.70,0.25), metallic=0.3, roughness=0.4)
+# head: every head piece is modelled on Nakula's head, then hd() places it
+def hd(m) = m | scale(HS) | move(0,HY,HZ)
+head = hd(join(sphere(0.2, segs=24, rings=14) | scale(1,0.92,0.98) | move(0,0,0.745), both(sphere(0.045,segs=10,rings=6,at=(0.195,0.01,0.73))), sphere(0.022,segs=8,rings=6,at=(0,-0.192,0.715)))) | bind(p, "head") | mat("skin", color=SKIN, roughness=0.6)
+whites = hd(both(sphere(0.042, segs=12, rings=8) | scale(1,0.4,1.1) | move(0.075,-0.168,0.752))) | bind(p,"head") | mat("white", color=(0.98,0.97,0.93), roughness=0.3)
+_pupils = both(sphere(0.025, segs=10, rings=6) | scale(1,0.4,1.25) | move(0.072,-0.184,0.750))
+_brows = both(tube([(0.035,-0.182,0.808),(0.075,-0.178,0.822),(0.115,-0.158,0.812)], BROW, segs=6))
+_tilak = box(0.013,0.012,0.055,at=(0,-0.178,0.835)) | rot(-14,0,0,origin=(0,-0.178,0.835))
+_cap = sphere(0.21, segs=22, rings=12) | scale(1,0.95,0.98) | move(0,0.022,0.76) | cut(box(0.6,0.3,0.6,at=(0,-0.23,0.70)))
+dark = hd(_pupils) | bind(p,"head") | mat("dark", color=(0.07,0.05,0.05), roughness=0.2)
+hair = hd(join(_brows, _cap, both(tube([(0.002,-0.200,0.684),(0.055,-0.198,0.672),(0.130,-0.170,0.632)], [0.022,0.027,0.008], segs=7)),
+  tube([(0,-0.060,0.72),(0,-0.085,0.64),(0,-0.135,0.57),(0,-0.165,0.49),(0,-0.172,0.40),(0,-0.165,0.30)],[0.120,0.144,0.128,0.098,0.060,0.012],segs=14) | scale(1,0.92,1) | move(0,-0.010,0) | cut(box(1,1,0.4,z0=0.668)),
+  sphere(0.206,segs=22,rings=12) | scale(1,0.93,0.98) | move(0,0,0.745) | cut(box(1,1.4,0.6,z0=0.655) | rot(25,0,0,origin=(0,-0.15,0.655))),
+  both(tube([(0.180,-0.045,0.84),(0.183,-0.055,0.76),(0.172,-0.066,0.68),(0.120,-0.095,0.60)],[0.016,0.034,0.044,0.052],segs=8)),
+  revolve([(0,0.92),(0.060,0.93),(0.050,0.965),(0.090,1.00),(0.098,1.045),(0.070,1.09),(0.030,1.115),(0.018,1.145),(0,1.15)],segs=16) | move(0,0.03,0), sphere(0.10,segs=12,rings=8,at=(0,0.10,0.62)))) | bind(p,"head") | mat("whitehair", color=(0.97,0.97,0.96), roughness=0.7)
+band = hd(join(torus(0.058,0.016,segs=14,rings=6) | move(0,0.03,0.962), _tilak)) | bind(p,"head") | mat("saffron", color=(0.88,0.42,0.12), roughness=0.6)
+# astra staff
+def g(m) = m | move(-0.245,-0.010,0.325)
+staff = g(join(tube([(0,0,-0.37),(0.004,0,-0.1),(-0.003,0,0.2),(0,0,0.45)],[0.013,0.015,0.015,0.019],segs=8), both(tube(spline([(0.008,0,0.44),(0.065,0,0.49),(0.080,0,0.56),(0.045,0,0.625)],2),[0.016,0.017,0.016,0.014,0.012,0.009,0.005],segs=7)))) | bind(p,"hand_r") | mat("wood", color=(0.45,0.26,0.14), roughness=0.7)
+astra = g(join(sphere(0.048,segs=14,rings=10,at=(0,0,0.545)), extrude2d([(0,0.115),(0.020,0.045),(0,0),(-0.020,0.045)],0.02) | rot(90,0,0) | move(0,0.01,0.565))) | bind(p,"hand_r") | mat("astra", color=(0.45,0.90,1.0), emissive=(0.25,0.80,1.0), emission=1.6, roughness=0.2)
+
+world(top=(0.45,0.62,0.85), horizon=(0.93,0.90,0.80), strength=0.9)
+sun(dir=(0.5,0.8,-1), strength=3)
+camera((0.9,-2.6,1.1), (0,0,0.56), fov=30)

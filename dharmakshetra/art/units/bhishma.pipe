@@ -1,0 +1,90 @@
+# Bhishma: the grandsire. Tall, silver armour, long white beard and hair, white cape, great sword, faint blue.
+clips("idle", "walk", "attack", cast=1.2, victory=1.6, defeat=1.0, once=["cast","defeat"])
+render(size=(480,600), spp=32)
+smooth(50)
+def both(m) = m | mirror(x)
+# a hanging cloth strip through (x,y,z,width) points
+def strip(pts, t=0.013) = sheet(rows=[[(q[0]-q[3]/2,q[1],q[2]),(q[0],q[1]+0.010,q[2]),(q[0]+q[3]/2,q[1],q[2])] for q in pts], t=t)
+def ring(z, r, s=0.8, n=18) = [(r*cos(2*pi*i/n), s*r*sin(2*pi*i/n), z) for i in range(n)]
+S = 1.12
+HS = 1.08
+HY = 0
+HZ = 0.025
+SKIN = (0.72,0.50,0.36)
+SILVER = (0.88,0.93,1.0)
+CLOTH = (0.94,0.95,0.98)
+BROW = 0.014
+rig = skeleton("biped", 1, names="humanoid", root=true,
+  hips=(0,0,0.30)*S, spine=(0,0,0.35)*S, chest=(0,0,0.41)*S, neck=(0,0,0.52)*S, head=(0,0,0.56)*S, shoulder_l=(0.03,0,0.49)*S, arm_l=(0.095,0,0.485)*S,
+  forearm_l=(0.165,0,0.405)*S, hand_l=(0.225,-0.005,0.33)*S, fingers_l=(0.25,-0.01,0.30)*S, thigh_l=(0.06,0,0.29)*S, shin_l=(0.065,-0.006,0.17)*S, foot_l=(0.07,0.01,0.05)*S, toes_l=(0.072,-0.07,0.02)*S,
+  add=[("cape",(0,0.09,0.50)*S,(0,0.145,0.37)*S,"chest"), ("cape2",0,(0,0.18,0.23)*S,"cape"), ("cape3",0,(0,0.21,0.07)*S,"cape2")])
+# timing: attack hits at 0.45 s; every clip starts and ends in the idle stance except defeat
+_p0 = cycle(rig, clip, style=0.75) if clip=="idle" or clip=="walk" else pose(rig)
+_s = 0.8*(bone(_p0,"foot_l")[1]-0.01) if clip=="walk" else 0
+_b = 0.006*sin(2*pi*t/4) if clip=="idle" else 0
+_w = sin(2*pi*t/1.6)
+_h = 0.03*abs(_w)
+_c = keys(t, [(0,0),(0.35,1),(0.8,1),(1.2,0)])
+_d = keys(t, [(0,0),(0.6,1),(1.0,1)])
+# hands go to points (metres) and hold the weapon at a world angle (rx tips it forward, ry sideways, rz turns it)
+# _e keeps every bone keyed in every clip, so no clip inherits a leg or arm from the one played before
+_e = 0 if clip=="walk" else 0.7*sin(2*pi*t/(4 if clip=="idle" else 1.2 if clip=="cast" else 1.6 if clip=="victory" else 1.0))
+_all = ["hips","spine","chest","neck","head"] + [n+s for n in ("shoulder","arm","forearm","hand","thigh","shin","foot","toes","fingers") for s in ("_l","_r")]
+def hold(q, r, rt, l, lt) = reach(reach(pose(q, [(n,_e) for n in _all], move=(0,0,0.002*_e)), "hand_r", r, bend=(-0.6,1,-0.3), turn=rt), "hand_l", l, bend=(0.6,1,-0.3), turn=lt)
+_LR = (0.262,-0.03,0.37)
+_RR = (-0.315,-0.09,0.43)
+# great sword: high wind-up, wide diagonal cut landing at 0.45 s
+_y = keys(t, [(0,0),(0.28,1),(0.33,1),(0.47,-1),(0.65,-1),(1.0,0)])
+_q = keys(t, [(0,0),(0.45,1),(0.65,1),(1.0,0)])
+p = hold(pose(rig, spine=(-6*_y,0,24*_y), chest=(-8*_y,0,18*_y), head=(8*_y,0,-34*_y), cape=-12*max(0,_y), cape2=-14*max(0,_y), move=(0,-0.03*_q,-0.01*_q)), keys(t,[(0,_RR),(0.28,(-0.31,0.03,0.68)),(0.33,(-0.31,0.03,0.68)),(0.47,(-0.12,-0.29,0.47)),(0.65,(-0.09,-0.29,0.42)),(1.0,_RR)]), keys(t,[(0,(-9,-10,60)),(0.28,(-35,-25,0)),(0.33,(-35,-25,0)),(0.47,(88,0,10)),(0.65,(100,0,38)),(1.0,(-9,-10,60))]),
+    keys(t,[(0,_LR),(0.28,(0.22,-0.20,0.52)),(0.33,(0.22,-0.20,0.52)),(0.47,(0.28,0.06,0.42)),(0.65,(0.28,0.06,0.42)),(1.0,_LR)]), (0,0,0)) if clip=="attack" else (
+  hold(pose(rig, spine=-5*_c, chest=-6*_c, head=-6*_c), keys(t,[(0,_RR),(0.35,(-0.33,-0.08,0.69)),(0.8,(-0.33,-0.08,0.69)),(1.2,_RR)]), (-9,-10+4*_c,60), keys(t,[(0,_LR),(0.35,(0.20,-0.22,0.56)),(0.8,(0.20,-0.22,0.56)),(1.2,_LR)]), (0,0,0)) if clip=="cast" else
+  hold(pose(rig, chest=(-4,0,3*_w), head=(-5,0,4*_w), move=(0,0,0.3*_h)), (-0.325,-0.08,0.64+0.02*_w+0.3*_h), (-9,-7,60), (0.10,-0.18,0.45+0.3*_h), (0,0,0)) if clip=="victory" else
+  hold(pose(rig, spine=18*_d, head=20*_d, thigh_l=88*_d, shin_l=-88*_d, shin_r=-88*_d, foot_r=-55*_d, cape=-4*_d, cape2=-10*_d, cape3=-32*_d, move=(0,0,-0.122*_d)), keys(t,[(0,_RR),(0.6,(-0.25,-0.18,0.27)),(1,(-0.25,-0.18,0.27))]), (-9+105*_d,-10+10*_d,60-48*_d), keys(t,[(0,_LR),(0.6,(0.08,-0.23,0.29)),(1,(0.08,-0.23,0.29))]), (0,0,0)) if clip=="defeat" else
+  hold(_p0, (-0.315,-0.09-0.4*_s,0.43+_b), (-9,-10,60), (0.262,-0.03-_s,0.37+_b), (0,0,0)))
+# feet: planted in the attack, walked into the kneel in defeat (never through the ground)
+_k1 = pose(rig, thigh_l=88, shin_l=-88, shin_r=-88, move=(0,0,-0.122))
+_u = _d if clip=="defeat" else 0
+def foot(q, n, up, rx) = reach(q, n, (bone(pose(rig),n)[0], bone(pose(rig),n)[1]*(1-_u)+bone(_k1,n)[1]*_u, bone(pose(rig),n)[2]*(1-_u)+(bone(_k1,n)[2])*_u+up*sin(pi*_u)), bend=(0,-1,0), turn=(rx,0,0))
+p = foot(foot(p, "foot_l", 0.0, 0), "foot_r", 0.055, 143*_u) if clip=="attack" or clip=="defeat" else p
+p = jiggle(p, ["cape"], stiffness=3.6, damping=0.6, bend=9)
+
+# body
+TRIM = ["hips","spine","chest","shoulder_l","shoulder_r","forearm_l","forearm_r","hand_l","hand_r","shin_l","shin_r","foot_l","foot_r"]
+torso = join(loft([ring(q[0],q[1]) for q in spline([(0.27,0.085),(0.33,0.092),(0.41,0.118),(0.48,0.108),(0.54,0.05)],3)]),
+  both(tube([(0.05,0,0.475),(0.10,0,0.472),(0.165,0,0.402),(0.225,-0.005,0.33)], [0.05,0.052,0.040,0.034], segs=12))) | remesh(0.018) | scale(S) | bind(p) | mat("skin", color=SKIN, roughness=0.6)
+robe = join(loft([ring(q[0],q[1],0.9) for q in [(0.13,0.150),(0.20,0.142),(0.26,0.130),(0.31,0.108),(0.335,0.100)]]),
+  both(tube([(0.06,0,0.27),(0.066,-0.005,0.17),(0.07,0.005,0.10)], [0.072,0.066,0.040], segs=12))) | remesh(0.019) | scale(S) | bind(p, ["hips","thigh_l","shin_l","thigh_r","shin_r"]) | mat("cloth", color=CLOTH, roughness=0.85)
+_foot = join(tube([(0.07,0.008,0.12),(0.07,0.008,0.04)], [0.034,0.034], segs=10), tube([(0.07,0.012,0.034),(0.072,-0.05,0.032),(0.073,-0.085,0.028)], [0.036,0.042,0.028], segs=10)) | cut(box(1,1,0.2,z0=-0.2))
+limbs = join(both(_foot), both(sphere(0.043, segs=12, rings=8, at=(0.235,-0.01,0.318)))) | scale(S) | bind(p, ["foot_l","toes_l","foot_r","toes_r","hand_l","hand_r"]) | mat("skin", color=SKIN, roughness=0.6)
+armour = join(loft([ring(z,r,0.86,20) for z,r in [(0.285,0.134),(0.335,0.112),(0.41,0.134),(0.470,0.128),(0.505,0.100)]]),
+  both(sphere(0.078,segs=12,rings=8) | scale(1.1,1,0.75) | move(0.122,0,0.492)), both(torus(0.066,0.012,segs=14,rings=6) | rot(0,-24,0) | move(0.140,0,0.470)), 
+  both(tube([(0.176,-0.001,0.390),(0.212,-0.004,0.345)],[0.050,0.044],segs=10)), both(tube([(0.069,0.0,0.150),(0.070,0.008,0.075)],[0.050,0.042],segs=10))) | scale(S) | bind(p, TRIM) | mat("silver", color=SILVER, metallic=0.25, roughness=0.3)
+def capes(rows, t) = sheet(rows=[[(w*(2*j/8-1)*S, (y - 0.050*abs(2*j/8-1)**2 + 0.010*cos(2*pi*j/2))*S, z*S) for j in range(9)] for z,w,y in rows], t=t)
+blue = join(torus(0.115,0.017,segs=20,rings=6) | scale(1,0.88,1) | move(0,0,0.330), sphere(0.030,segs=10,rings=8) | scale(1,0.5,1) | move(0,-0.120,0.420), box(0.080,0.016,0.19) | rot(-5,0,0) | move(0.0,-0.146,0.225), both(sphere(0.026,segs=8,rings=6) | scale(1,1,0.6) | move(0.128,-0.01,0.553)), capes([(0.10,0.2235,0.2175),(0.045,0.2335,0.2255)],0.020) | scale(1/S)) | scale(S) | bind(p, ["hips","spine","chest","thigh_l","thigh_r","cape","cape2","cape3"]) | mat("azure", color=(0.25,0.48,0.88), roughness=0.4)
+cape = capes([(0.515,0.110,0.085),(0.45,0.150,0.130),(0.37,0.172,0.160),(0.29,0.190,0.180),(0.20,0.206,0.200),(0.12,0.220,0.215),(0.05,0.232,0.225)], 0.014) | bind(p, ["chest","cape","cape2","cape3"]) | mat("cape", color=(0.97,0.98,1.0), roughness=0.85)
+# head: every head piece is modelled on Nakula's head, then hd() places it
+def hd(m) = m | scale(HS) | move(0,HY,HZ)
+head = hd(join(sphere(0.2, segs=24, rings=14) | scale(1,0.92,0.98) | move(0,0,0.745), both(sphere(0.045,segs=10,rings=6,at=(0.195,0.01,0.73))), sphere(0.022,segs=8,rings=6,at=(0,-0.192,0.715)))) | bind(p, "head") | mat("skin", color=SKIN, roughness=0.6)
+whites = hd(both(sphere(0.042, segs=12, rings=8) | scale(1,0.4,1.1) | move(0.075,-0.168,0.752))) | bind(p,"head") | mat("white", color=(0.98,0.97,0.93), roughness=0.3)
+_pupils = both(sphere(0.025, segs=10, rings=6) | scale(1,0.4,1.25) | move(0.072,-0.184,0.750))
+_brows = both(tube([(0.035,-0.182,0.808),(0.075,-0.178,0.822),(0.115,-0.158,0.812)], BROW, segs=6))
+_tilak = box(0.013,0.012,0.055,at=(0,-0.178,0.835)) | rot(-14,0,0,origin=(0,-0.178,0.835))
+_cap = sphere(0.21, segs=22, rings=12) | scale(1,0.95,0.98) | move(0,0.022,0.76) | cut(box(0.6,0.3,0.6,at=(0,-0.23,0.70)))
+dark = hd(_pupils) | bind(p,"head") | mat("dark", color=(0.07,0.05,0.05), roughness=0.2)
+hair = hd(join(_brows, _cap, both(tube([(0.002,-0.200,0.684),(0.055,-0.198,0.672),(0.125,-0.172,0.640)], [0.022,0.027,0.008], segs=7)),
+  tube([(0,-0.060,0.72),(0,-0.085,0.64),(0,-0.130,0.57),(0,-0.158,0.50),(0,-0.165,0.42),(0,-0.158,0.35)],[0.120,0.142,0.122,0.086,0.048,0.010],segs=14) | scale(1,0.92,1) | move(0,-0.010,0) | cut(box(1,1,0.4,z0=0.668)),
+  sphere(0.206,segs=22,rings=12) | scale(1,0.93,0.98) | move(0,0,0.745) | cut(box(1,1.4,0.6,z0=0.655) | rot(25,0,0,origin=(0,-0.15,0.655))),
+  both(tube([(0.180,-0.045,0.84),(0.183,-0.055,0.76),(0.172,-0.066,0.68),(0.120,-0.095,0.60)],[0.016,0.034,0.044,0.052],segs=8)),
+  tube([(0,0.02,0.90),(0,0.035,0.80),(0,0.050,0.70),(0,0.085,0.59),(0,0.125,0.48),(0,0.155,0.38)],[0.17,0.196,0.198,0.172,0.115,0.025],segs=16) | cut(box(0.6,0.3,1,at=(0,-0.20,0.70))))) | bind(p,"head") | mat("whitehair", color=(0.95,0.95,0.96), roughness=0.7)
+crown = hd(join(torus(0.200,0.023,segs=24,rings=8) | scale(1,0.95,1) | move(0,0.005,0.865), revolve([(0,0.86),(0.192,0.86),(0.206,0.915),(0.168,0.935),(0.152,0.985),(0.110,1.00),(0.100,1.045),(0.055,1.06),(0.030,1.10),(0,1.145)],segs=20) | move(0,0.01,0),
+  extrude2d([(-0.055,0),(0.055,0),(0.065,0.05),(0,0.15),(-0.065,0.05)],0.022) | rot(90,0,0) | rot(-10,0,0) | move(0,-0.180,0.875), both(extrude2d([(-0.045,0),(0.045,0),(0.05,0.04),(0,0.115),(-0.05,0.04)],0.020) | rot(90,0,0) | rot(-10,0,0) | rot(0,0,48) | move(0.142,-0.122,0.875)))) | bind(p,"head") | mat("silver", color=SILVER, metallic=0.25, roughness=0.28)
+gem = hd(join(sphere(0.032,segs=10,rings=8) | scale(1,0.5,1.3) | move(0,-0.212,0.920), both(sphere(0.021,segs=8,rings=6) | scale(1,0.7,1.3) | move(0.154,-0.140,0.915)), _tilak)) | bind(p,"head") | mat("azure", color=(0.22,0.50,1.0), emissive=(0.15,0.40,1.0), emission=0.5, roughness=0.15)
+# great sword, upright at rest
+def g(m) = m | rot(0,0,90) | move(-0.265,-0.012,0.345)
+blade = g(extrude2d([(-0.036,0),(0.036,0),(0.040,0.40),(0.052,0.52),(0,0.66),(-0.052,0.52),(-0.040,0.40)], 0.018) | rot(90,0,0) | move(0,0.009,0.075)) | bind(p,"hand_r") | mat("steel", color=(0.86,0.92,1.0), metallic=0.4, roughness=0.22, emissive=(0.3,0.5,0.9), emission=0.12)
+hilt = g(join(cyl(0.017,0.22,segs=8), box(0.19,0.032,0.030) | move(0,0,0.075), both(sphere(0.022,segs=8,rings=6,at=(0.098,0,0.080))), sphere(0.029,segs=8,rings=6,at=(0,0,-0.115)), box(0.018,0.022,0.40) | move(0,0,0.28))) | bind(p,"hand_r") | mat("azure", color=(0.25,0.48,0.88), roughness=0.3)
+
+world(top=(0.45,0.62,0.85), horizon=(0.93,0.90,0.80), strength=0.9)
+sun(dir=(0.5,0.8,-1), strength=3)
+camera((0.9,-2.6,1.1), (0,0,0.56), fov=30)

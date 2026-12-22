@@ -1,0 +1,59 @@
+# Danava: stocky brick-red brute, curved horns, tusks, iron shoulder plates, hooked cleaver.
+clips("idle", "walk", attack=1.0, cast=1.2, victory=1.6, defeat=1.0, once=["attack","cast","defeat"])
+render(size=(480,600), spp=32)
+smooth(50)
+rig = skeleton("biped", 1, names="humanoid", root=true,
+  hips=(0,0,0.29), spine=(0,0,0.34), chest=(0,0,0.40), neck=(0,0,0.51), head=(0,-0.02,0.55), shoulder_l=(0.04,0,0.485), arm_l=(0.135,0,0.475),
+  forearm_l=(0.215,0,0.39), hand_l=(0.275,-0.01,0.305), fingers_l=(0.30,-0.015,0.275), thigh_l=(0.08,0,0.28), shin_l=(0.088,-0.006,0.165), foot_l=(0.095,0.01,0.05), toes_l=(0.098,-0.08,0.02),
+  add=[("flap",(0,-0.115,0.29),(0,-0.135,0.20),"hips"), ("flap2",0,(0,-0.14,0.11),"flap")])
+_w = sin(2*pi*t/1.6)
+_a = keys(t, [(0,0),(0.36,-1),(0.52,1,"in"),(0.68,1),(1.0,0)])
+_up = max(-_a,0)
+_dn = max(_a,0)
+_c = keys(t, [(0,0),(0.4,1),(0.62,1),(0.78,0.05,"in"),(1.2,0)])
+_s = keys(t, [(0.6,0),(0.78,1,"in"),(0.95,1),(1.2,0)])
+_d = keys(t, [(0,0),(0.45,1,"in"),(1.0,1)])
+_f = keys(t, [(0.35,0),(0.85,1,"bounce"),(1.0,1)])
+_hold = pose(cycle(rig, "walk" if clip=="walk" else "idle"), arm_r=(-12,14,0), forearm_r=58, arm_l=(0,-12,0), forearm_l=20)
+_rest = pose(rig, arm_r=(-12,14,0), forearm_r=58, arm_l=(0,-12,0), forearm_l=20)
+_attack = pose(_rest, arm_r=(-125*_up-45*_dn,8*_up-24*_dn,0), forearm_r=-25*_up-50*_dn, hand_r=-45*_dn, chest=(-10*_up+18*_dn,0,-24*_up+26*_dn), spine=14*_dn, head=(8*_up-14*_dn,0,14*_up-14*_dn), arm_l=(30*_dn-30*_up,-22*_up,0),
+    thigh_l=24*_dn+10*_up, shin_l=-22*_dn-10*_up, thigh_r=-20*_dn, shin_r=-12*_dn, move=(0,0.03*_up-0.07*_dn,-0.012*_dn))
+_cast = pose(_rest, arm_r=(-26*_c-60*_s,42*_c-10*_s,0), hand_r=(-4*_c-20*_s,0,-84*_c), arm_l=(-105*_c-60*_s,10*_c,0), forearm_r=(24*_c+40*_s,0,0), forearm_l=30*_c, chest=-14*_c+22*_s, spine=-6*_c+24*_s, head=-14*_c-24*_s,
+    thigh_l=20*_s, shin_l=-34*_s, thigh_r=14*_s, shin_r=-34*_s, move=(0,0,0.05*_c-0.02*_s))
+_victory = pose(_rest, arm_r=(-26,42+6*_w,0), forearm_r=(24,0,0), hand_r=(-4,0,-96), arm_l=(0,-52,0), forearm_l=(-60,60+14*_w,0), chest=(-8,0,8*_w), head=(-8,0,-10*_w), hips=(0,4*_w,0), move=(0.012*_w,0,0.02*abs(_w)))
+_defeat = pose(_rest, thigh_l=22*_d, thigh_r=6*_d, shin_l=-112*_d, shin_r=-98*_d, foot_l=-25*_d, foot_r=-25*_d, spine=26*_d+6*_f, chest=20*_f, head=14*_f, arm_l=(-30*_f,4*_f,0), forearm_l=-20*_f, arm_r=(-46*_f,40*_f,0), forearm_r=-44*_f, hand_r=(24*_f,0,-30*_f), move=(0,0,-0.105*_d))
+p = _attack if clip=="attack" else _cast if clip=="cast" else _victory if clip=="victory" else _defeat if clip=="defeat" else _hold
+p = jiggle(p, ["flap"], stiffness=2.6, damping=0.3, bend=30)
+
+def both(m) = m | mirror(x)
+def ring(z, r, s=0.85, y=0) = [(r*cos(2*pi*i/20), y+s*r*sin(2*pi*i/20), z) for i in range(20)]
+SKIN = (0.66,0.20,0.14)
+IRON = (0.27,0.25,0.29)
+# body
+_torso = join(loft([ring(q[0],q[1],0.86,q[2]) for q in spline([(0.25,0.115,0),(0.31,0.138,-0.012),(0.39,0.158,-0.008),(0.47,0.145,0),(0.535,0.075,-0.01)],3)]),
+  both(tube([(0.07,0,0.465),(0.135,0,0.465),(0.215,0,0.388),(0.275,-0.01,0.305)], [0.07,0.075,0.056,0.05], segs=12)), both(sphere(0.06,segs=12,rings=8,at=(0.288,-0.012,0.285)))) | remesh(0.017)
+_legs = both(join(tube([(0.08,0,0.28),(0.088,-0.005,0.165),(0.095,0.005,0.06)], [0.085,0.066,0.05], segs=12), tube([(0.095,0.02,0.036),(0.098,-0.05,0.036),(0.10,-0.095,0.03)], [0.046,0.054,0.036], segs=12)) | cut(box(1,1,0.2,z0=-0.2)))
+_head = join(sphere(0.185,segs=24,rings=16) | scale(1.04,0.92,0.94) | move(0,-0.02,0.745), sphere(0.15,segs=20,rings=12) | scale(1.16,0.92,0.72) | move(0,-0.055,0.66), both(cone(0.05,0.004,0.13) | rot(0,72,0) | move(0.225,0,0.75)), sphere(0.036,segs=10,rings=8) | scale(1.4,0.9,0.85) | move(0,-0.195,0.712)) | remesh(0.017)
+body = join(_torso, _legs) | bind(p, ["hips","spine","chest","neck","shoulder_l","arm_l","forearm_l","hand_l","shoulder_r","arm_r","forearm_r","hand_r","thigh_l","shin_l","foot_l","toes_l","thigh_r","shin_r","foot_r","toes_r"]) | mat("skin", color=SKIN, roughness=0.6)
+head = _head | bind(p,"head") | mat("skin", color=SKIN, roughness=0.6)
+# face
+brow = both(tube([(0.018,-0.205,0.775),(0.07,-0.196,0.795),(0.135,-0.15,0.825)], [0.022,0.028,0.014], segs=10)) | bind(p,"head") | mat("brow", color=(0.42,0.09,0.08), roughness=0.7)
+eyes = both(sphere(0.036, segs=14, rings=10) | scale(1.05,0.5,0.85) | rot(0,-12,0) | move(0.075,-0.176,0.75)) | bind(p,"head") | mat("glow", color=(1.0,0.82,0.18), emissive=(1.0,0.66,0.08), emission=1.3)
+dark = join(both(sphere(0.014, segs=10, rings=8) | scale(0.8,0.4,1.3) | move(0.071,-0.196,0.748)), tube([(-0.085,-0.180,0.655),(-0.04,-0.197,0.638),(0,-0.200,0.634),(0.04,-0.197,0.638),(0.085,-0.180,0.655)], [0.006,0.011,0.012,0.011,0.006], segs=8),
+  tube(spline([(0,-0.10,0.925),(0,0.0,0.955),(0,0.10,0.915),(0,0.17,0.82),(0,0.185,0.70)],3), [0.02,0.03,0.038,0.043,0.046,0.047,0.047,0.045,0.043,0.038,0.03,0.02,0.01], segs=10)) | bind(p,"head") | mat("dark", color=(0.09,0.05,0.06), roughness=0.6)
+_horn = tube(spline([(0.10,-0.01,0.865),(0.20,-0.005,0.905),(0.285,-0.02,0.985),(0.29,-0.05,1.085),(0.235,-0.075,1.15)],4), [0.05,0.05,0.049,0.047,0.045,0.042,0.039,0.036,0.032,0.028,0.024,0.020,0.016,0.012,0.009,0.006,0.003], segs=10)
+_tusk = tube([(0.055,-0.178,0.638),(0.066,-0.212,0.665),(0.074,-0.214,0.70),(0.076,-0.205,0.732)], [0.019,0.019,0.013,0.003], segs=8)
+horns = both(join(_horn, _tusk)) | bind(p,"head") | mat("ivory", color=(0.90,0.82,0.62), roughness=0.45)
+# iron: shoulder plates, belt, bracers
+_plate = join(sphere(0.105,segs=20,rings=12) | scale(1.05,1.05,0.8) | cut(box(0.4,0.4,0.2,at=(0,0,-0.115))), torus(0.105,0.011,segs=20) | scale(1.05,1.05,1) | move(0,0,-0.012), cone(0.026,0.002,0.075) | move(0.0,0,0.105)) | rot(0,34,0) | move(0.155,0,0.475)
+iron = join(both(_plate), both(cyl(0.062,0.06,segs=14) | rot(0,-35,0) | move(0.243,-0.004,0.347))) | bind(p, ["chest","arm_l","arm_r","forearm_l","forearm_r"]) | mat("iron", color=IRON, metallic=0.45, roughness=0.45)
+buckle = join(torus(0.140,0.024,segs=22) | scale(1,0.88,1) | move(0,-0.004,0.29), cyl(0.045,0.03,segs=6) | rot(90,0,0) | move(0,-0.138,0.292)) | bind(p,"hips") | mat("iron", color=IRON, metallic=0.45, roughness=0.45)
+_skirt = loft([ring(0.155,0.172,0.95),ring(0.21,0.166,0.96),ring(0.26,0.160,0.97),ring(0.30,0.140,0.88)])
+cloth = join(_skirt, box(0.10,0.014,0.17) | subdivide(2) | move(0,-0.158,0.20)) | bind(p, ["hips","thigh_l","thigh_r","flap","flap2"]) | mat("leather", color=(0.30,0.20,0.16), roughness=0.9)
+# cleaver, pointing forward (-y) from the right hand; edge outward
+blade = extrude2d([(0.022,0),(0.034,0.12),(0.030,0.22),(0.0,0.33),(-0.06,0.41),(-0.15,0.45),(-0.125,0.36),(-0.135,0.27),(-0.115,0.15),(-0.06,0.06),(-0.022,0.04),(-0.022,0)], 0.020) | rot(180,0,0) | move(-0.288,-0.10,0.295) | bind(p,"hand_r") | mat("steel", color=(0.74,0.74,0.80), metallic=0.25, roughness=0.35)
+hilt = join(cyl(0.018,0.20,segs=10) | rot(90,0,0) | move(-0.288,-0.02,0.285), box(0.09,0.028,0.045,at=(-0.288,-0.10,0.285)), sphere(0.03,segs=10,rings=8,at=(-0.288,0.09,0.285))) | bind(p,"hand_r") | mat("leather", color=(0.30,0.20,0.16), roughness=0.8)
+
+world(top=(0.45,0.62,0.85), horizon=(0.93,0.90,0.80), strength=0.9)
+sun(dir=(0.5,0.8,-1), strength=3)
+camera((0.9,-2.6,1.1), (0,0,0.56), fov=30)

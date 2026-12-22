@@ -1,0 +1,54 @@
+# Nakula: REFERENCE HERO. Copy this file to start a new biped; keep proportions, clip names and palette feel.
+clips("idle", "walk", "attack", cast=1.2, victory=1.6, defeat=1.0, once=["cast","defeat"])
+render(size=(480,600), spp=32)
+smooth(50)
+rig = skeleton("biped", 1, names="humanoid", root=true,
+  hips=(0,0,0.30), spine=(0,0,0.35), chest=(0,0,0.41), neck=(0,0,0.52), head=(0,0,0.56), shoulder_l=(0.03,0,0.49), arm_l=(0.095,0,0.485),
+  forearm_l=(0.165,0,0.405), hand_l=(0.225,-0.005,0.33), fingers_l=(0.25,-0.01,0.30), thigh_l=(0.06,0,0.29), shin_l=(0.065,-0.006,0.17), foot_l=(0.07,0.01,0.05), toes_l=(0.072,-0.07,0.02),
+  add=[("sash",(0.05,0.09,0.50),(0.07,0.17,0.42),"chest"), ("sash2",0,(0.08,0.24,0.32),"sash"), ("weapon_r",(-0.24,-0.02,0.31),(-0.24,-0.12,0.31),"hand_r","socket")])
+_w = sin(2*pi*t/1.6)
+_c = keys(t, [(0,0),(0.35,1),(0.8,1),(1.2,0)])
+_d = keys(t, [(0,0),(0.6,1),(1.0,1)])
+p = pose(rig, arm_r=(0,130*_c,0), hand_r=(80*_c,0,0), arm_l=(0,-130*_c,0), chest=-12*_c, move=(0,0,0.05*_c)) if clip=="cast" else pose(rig, arm_r=(0,120+12*_w,0), hand_r=(80,0,0), arm_l=(0,-20,0), head=(0,0,8*_w), move=(0,0,0.025*abs(_w))) if clip=="victory" else pose(rig, spine=22*_d, head=22*_d, arm_r=(-22*_d,0,0), move=(0,0,-0.12*_d)) if clip=="defeat" else cycle(rig, clip)
+# defeat: kneel on the right knee, both feet planted by reach() so nothing sinks through the board
+p = reach(reach(p, "foot_l", (0.07,0.01-0.10*_d,0.05), bend=(0,-1,0), turn=(0,0,0)), "foot_r", (-0.07,0.01+0.13*_d,0.05+0.035*_d), bend=(0,-1,-0.4), turn=(70*_d,0,0)) if clip=="defeat" else p
+p = jiggle(p, ["sash"], stiffness=2.6, damping=0.25, bend=35)
+
+def both(m) = m | mirror(x)
+def ring(z, r, s=0.8) = [(r*cos(2*pi*i/20), s*r*sin(2*pi*i/20), z) for i in range(20)]
+SKIN = (0.66,0.42,0.27)
+GOLD = (1.0,0.72,0.20)
+# body
+_torso = join(loft([ring(q[0],q[1]) for q in spline([(0.27,0.085),(0.33,0.092),(0.41,0.118),(0.48,0.108),(0.54,0.05)],3)]),
+  both(tube([(0.05,0,0.475),(0.10,0,0.472),(0.165,0,0.402),(0.225,-0.005,0.33)], [0.05,0.052,0.040,0.034], segs=12))) | remesh(0.015)
+_dhoti = join(loft([ring(q[0],q[1],0.9) for q in [(0.20,0.135),(0.25,0.130),(0.31,0.105),(0.335,0.098)]]),
+  both(tube([(0.06,0,0.27),(0.066,-0.005,0.17),(0.07,0.005,0.10)], [0.072,0.066,0.040], segs=12))) | remesh(0.015)
+_foot = join(tube([(0.07,0.008,0.12),(0.07,0.008,0.04)], [0.034,0.034], segs=12), tube([(0.07,0.012,0.034),(0.072,-0.05,0.032),(0.073,-0.085,0.028)], [0.036,0.042,0.028], segs=12)) | cut(box(1,1,0.2,z0=-0.2))
+_head = sphere(0.2, segs=28, rings=18) | scale(1,0.92,0.98) | move(0,0,0.745)
+
+torso = _torso | bind(p) | mat("skin", color=SKIN, roughness=0.6)
+dhoti = _dhoti | bind(p, ["hips","thigh_l","shin_l","thigh_r","shin_r"]) | mat("cloth", color=(0.96,0.90,0.76), roughness=0.9)
+belt = torus(0.103,0.02,segs=20) | scale(1,0.86,1) | move(0,0,0.325) | bind(p,"hips") | mat("gold", color=GOLD, metallic=0.35, roughness=0.35)
+feet = both(_foot) | bind(p, ["foot_l","toes_l","foot_r","toes_r"]) | mat("skin", color=SKIN)
+hands = both(sphere(0.043, segs=14, rings=10, at=(0.235,-0.01,0.318))) | bind(p, ["hand_l","hand_r"]) | mat("skin", color=SKIN)
+head = join(_head, both(sphere(0.045,segs=12,rings=8,at=(0.195,0.01,0.73))), sphere(0.022,segs=10,rings=8,at=(0,-0.192,0.715))) | bind(p, "head") | mat("skin", color=SKIN, roughness=0.6)
+# face
+whites = both(sphere(0.042, segs=14, rings=10) | scale(1,0.4,1.1) | move(0.075,-0.168,0.752)) | bind(p,"head") | mat("white", color=(0.98,0.97,0.93), roughness=0.3)
+pupils = both(sphere(0.025, segs=12, rings=8) | scale(1,0.4,1.25) | move(0.072,-0.184,0.750)) | bind(p,"head") | mat("dark", color=(0.07,0.04,0.03), roughness=0.15)
+brows = both(tube([(0.035,-0.182,0.808),(0.075,-0.178,0.822),(0.115,-0.158,0.812)], 0.0095, segs=6)) | bind(p,"head") | mat("hair", color=(0.07,0.05,0.05))
+moustache = both(tube([(0.0,-0.188,0.678),(0.045,-0.184,0.672),(0.085,-0.166,0.692)], [0.012,0.012,0.004], segs=6)) | bind(p,"head") | mat("hair", color=(0.07,0.05,0.05))
+tilak = box(0.013,0.012,0.055,at=(0,-0.178,0.835)) | rot(-14,0,0,origin=(0,-0.178,0.835)) | bind(p,"head") | mat("tilak", color=(0.85,0.12,0.08))
+hair = join(sphere(0.21, segs=24, rings=14) | scale(1,0.95,0.98) | move(0,0.022,0.76) | cut(box(0.6,0.3,0.6,at=(0,-0.23,0.70))), sphere(0.12,segs=16,rings=10,at=(0,0.10,0.62))) | bind(p,"head") | mat("hair", color=(0.07,0.05,0.05), roughness=0.5)
+# mukut (crown)
+crown = join(torus(0.196,0.022,segs=28) | scale(1,0.95,1) | move(0,0.005,0.865), revolve([(0,0.86),(0.188,0.86),(0.196,0.90),(0.165,0.925),(0.150,0.93),(0.142,0.985),(0.112,1.00),(0.100,1.005),(0.085,1.05),(0.050,1.065),(0.034,1.09),(0.030,1.12),(0,1.145)],segs=24) | move(0,0.01,0), both(torus(0.028,0.012,segs=12) | rot(0,90,0) | move(0.215,0.01,0.675))) | bind(p,"head") | mat("gold", color=GOLD, metallic=0.35, roughness=0.3)
+gem = sphere(0.03,segs=12,rings=8) | scale(1,0.5,1.3) | move(0,-0.198,0.885) | bind(p,"head") | mat("gem", color=(0.10,0.55,0.35), roughness=0.1)
+# ornaments and sash
+jewels = join(torus(0.082,0.014,segs=20) | rot(18,0,0) | move(0,-0.02,0.505), both(torus(0.047,0.012,segs=14) | rot(0,-42,0) | move(0.132,0,0.442)), both(torus(0.040,0.011,segs=14) | rot(0,-38,0) | move(0.212,-0.004,0.345))) | bind(p) | mat("gold", color=GOLD, metallic=0.35, roughness=0.35)
+sash = join(tube([(-0.10,-0.02,0.50),(-0.03,-0.108,0.44),(0.07,-0.095,0.36),(0.10,0.0,0.33)], 0.022, segs=8), box(0.06,0.21,0.014) | subdivide(2) | rot(-50,0,4) | move(0.066,0.16,0.42)) | bind(p, ["chest","sash","sash2"]) | mat("cloth", color=(0.16,0.55,0.42), roughness=0.8)
+# khadga (sword), pointing forward (-y) out of the right hand
+blade = extrude2d([(-0.020,0),(0.020,0),(0.034,0.26),(0.026,0.36),(0,0.43),(-0.026,0.36),(-0.034,0.26)], 0.014) | rot(180,0,0) | move(-0.24,-0.06,0.317) | bind(p,"hand_r") | mat("steel", color=(0.82,0.86,0.90), metallic=0.6, roughness=0.3)
+hilt = join(cyl(0.013,0.14,segs=10) | rot(90,0,0) | move(-0.24,-0.01,0.31), box(0.10,0.022,0.03,at=(-0.24,-0.07,0.31)), sphere(0.022,segs=10,rings=8,at=(-0.24,0.065,0.31))) | bind(p,"hand_r") | mat("gold", color=GOLD, metallic=0.35, roughness=0.35)
+
+world(top=(0.45,0.62,0.85), horizon=(0.93,0.90,0.80), strength=0.9)
+sun(dir=(0.5,0.8,-1), strength=3)
+camera((0.9,-2.6,1.1), (0,0,0.56), fov=30)

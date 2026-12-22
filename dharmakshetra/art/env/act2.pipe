@@ -1,0 +1,100 @@
+# Act 2, Kurukshetra at dusk: two war camps, chariots, banners, an elephant line. Ground at z=-0.35.
+# AXES: Bob (x, y, z) -> Godot (x, z, -y): Bob +y is the far (enemy) side, Bob -y is toward the camera.
+# Low zone |x|<4.2, -6.2<y<4.6 holds only things below z=0.3. One part = one material = one draw call: placements are lists, then join().
+# Cloth carries stripes and diamonds only: no emblems.
+smooth(40)
+G = -0.35
+def lerp(a, b, t) = a+(b-a)*t
+def pick(seed, n, x0, x1, y0, y1) = [(lerp(x0,x1,rand(i*3+1,seed=seed)), lerp(y0,y1,rand(i*3+2,seed=seed)), rand(i*3+3,seed=seed)) for i in range(n)]
+def patch(x, y, r, s, z) = extrude2d([(r*(1+0.14*sin(3*a+s)+0.09*sin(5*a+2*s))*cos(a), r*0.6*(1+0.14*sin(2*a+s)+0.08*sin(7*a+s))*sin(a)) for a in [2*pi*i/26 for i in range(26)]], z0=-0.05, z1=z) | move(x,y,G)
+def nrm(p, i) = [(-(q[1])/sqrt(q[0]**2+q[1]**2), q[0]/sqrt(q[0]**2+q[1]**2)) for q in [(p[min(i+1,len(p)-1)][0]-p[max(i-1,0)][0], p[min(i+1,len(p)-1)][1]-p[max(i-1,0)][1])]][0]
+def ribbon(p, o, w, z) = extrude2d([(p[i][0]+nrm(p,i)[0]*(o+w), p[i][1]+nrm(p,i)[1]*(o+w)) for i in range(len(p))] + [(p[i][0]+nrm(p,i)[0]*(o-w), p[i][1]+nrm(p,i)[1]*(o-w)) for i in [len(p)-1-k for k in range(len(p))]], z0=-0.05, z1=z) | move(0,0,G)
+def free(q) = (abs(q[0])>3.8 and q[1]>-3.9) or abs(q[0])>4.25 or q[1]>4.75 or q[1]<-6.35
+def put(m, q) = m | scale(q[3]) | rot(0,0,q[2]) | move(q[0],q[1],G)
+
+# ---- ground
+ground = box(90,90,0.4,z0=-0.4) | move(0,-5,G) | mat("dust", color=(0.45,0.35,0.30), roughness=1)
+_pl = pick(5,26,-8,8,-8,13)
+_pd = pick(9,16,-9,9,4,14)
+dust_light = join([patch(_pl[i][0],_pl[i][1],0.6+_pl[i][2]*1.0,i,0.006+0.0004*i) for i in range(26)]) | mat("dust_light", color=(0.53,0.42,0.34), roughness=1)
+dust_dark = join([patch(_pd[i][0],_pd[i][1],1.0+_pd[i][2]*1.2,i+3,0.0045) for i in range(16)], [patch(s*5.6,y,1.4,y,0.004) for s in (-1,1) for y in (-5,-1,3)]) | mat("dust_dark", color=(0.37,0.28,0.27), roughness=1)
+_r1 = spline([(-12,6.6),(-6,5.4),(-1,5.6),(2.6,6.4),(6,5.6),(12,6.8)],7)
+_r2 = spline([(2.0,6.3),(1.7,8.0),(2.0,10.5),(1.2,15)],7)
+_r3 = spline([(6.2,5.6),(5.1,3.0),(5.3,-1.0),(4.9,-5.0),(6,-10)],7)
+ruts = join([ribbon(r,o,0.055,0.019) for r in (_r1,_r2,_r3) for o in (-0.27,0.27)]) | mat("rut", color=(0.33,0.22,0.19), roughness=1)
+
+# ---- tents: striped wedges. lv = [(radius, z), ...]
+def wedge(lv, n, k) = loft([[(0,0,q[1]),(q[0]*cos(2*pi*k/n),q[0]*sin(2*pi*k/n),q[1]),(q[0]*1.03*cos(2*pi*(k+0.5)/n),q[0]*1.03*sin(2*pi*(k+0.5)/n),q[1]),(q[0]*cos(2*pi*(k+1)/n),q[0]*sin(2*pi*(k+1)/n),q[1])] for q in lv])
+WALL = [(1.06,-0.05),(1.0,0.92)]
+ROOF = [(1.26,0.88),(1.22,0.96),(0.80,1.20),(0.40,1.56),(0.05,2.06)]
+TIER = [(0.74,1.42),(0.71,1.49),(0.45,1.72),(0.20,2.02),(0.04,2.40)]
+def scal(r, z, n, k) = cone(r*2.6/n,0,0.20,segs=5) | scale(1,0.35,1) | rot(180,0,0) | rot(0,0,90) | move(r,0,z) | rot(0,0,360*(k+0.5)/n)
+def tent(n, odd) = join([wedge(ROOF,n,k) for k in range(n) if k%2==odd], [wedge(WALL,n,k) for k in range(n) if k%2==odd], [scal(1.25,0.90,n,k) for k in range(n) if k%2==odd])
+def tier(n, odd) = join([wedge(TIER,n,k) for k in range(n) if k%2==odd], [scal(0.73,1.44,n,k) for k in range(n) if k%2==odd])
+_door = join(extrude2d([(-0.30,0),(0.30,0),(0.22,0.45),(0,0.78),(-0.22,0.45)],z0=0,z1=0.2) | rot(90,0,0) | move(0,-0.90,0))
+def flap(s) = loft([[(s*0.30,-1.07,0),(s*0.44,-1.10,0),(s*0.44,-1.02,0),(s*0.30,-1.0,0)],[(s*0.27,-1.08,0.35),(s*0.36,-1.12,0.35),(s*0.36,-1.0,0.35),(s*0.27,-0.98,0.35)],[(0,-1.08,0.82),(s*0.12,-1.09,0.82),(s*0.12,-0.98,0.82),(0,-0.98,0.82)]])
+_fin = revolve([(0,0),(0.05,0),(0.09,0.05),(0.05,0.11),(0.025,0.13),(0.045,0.18),(0.02,0.24),(0,0.32)],segs=10)
+# (x, y, turn, scale, camp 0 saffron | 1 crimson | 2 indigo, tiers)
+_T = [(-3.3,7.7,10,1.20,0,1),(4.3,8.4,-14,1.12,1,1),(-6.3,9.3,25,1.0,0,0),(-1.2,11.2,5,0.95,0,0),(-4.4,11.8,0,1.05,2,0),(6.9,10.9,-20,1.05,1,0),(3.0,12.2,0,1.0,2,0),(-6.6,5.0,55,0.95,0,0),(7.4,6.2,-60,1.0,1,0),(-7.0,0.6,75,1.0,0,0),(7.3,1.5,-75,1.0,1,0),(-7.2,-4,80,1.0,2,0),(7.4,-3.6,-80,1.0,2,0)]
+def tents(c) = [put(tent(12,1),q) for q in _T if q[4]==c] + [put(tier(12,1),q) for q in _T if q[4]==c and q[5]==1] + [put(join(flap(-1),flap(1)),q) for q in _T if q[4]==c]
+
+# ---- banners (tall cloth on a cross bar) and pennants
+def clo(w, h, z, ph, y=0) = sheet([[(w*(u-1)/2, y+0.07*(v/6)*sin(u*1.4+v*0.9+ph), z-h*v/6-(0.16 if v==6 and u!=1 else 0)) for u in range(3)] for v in range(7)], t=0.02)
+def pen(l, h, z, ph) = sheet([[(l*u/6+0.02, 0.06*sin(u*1.1+ph)*u/3, z+h*(1-u/6.3)*(v-0.5)-0.02*u) for v in range(2)] for u in range(7)], t=0.018)
+_BN = [(-4.65,5.4,8,1,0),(4.75,5.0,-8,1,1),(-1.55,6.75,4,1.05,0),(2.55,7.9,-4,1.05,1),(-4.75,1.8,20,0.95,0),(4.85,1.2,-20,0.95,1),(-4.85,-2.8,20,0.95,2),(4.85,-3.4,-20,0.95,2),(-5.5,7.4,0,1.1,2),(5.9,7.0,0,1.1,1),(0.6,10.2,0,1.1,2),(-2.7,9.9,0,1.1,0)]
+def banners(c) = [put(clo(0.50,1.25,2.12,q[0]),q) for q in _BN if q[4]==c]
+_dm = extrude2d([(0,-0.17),(0.12,0),(0,0.17),(-0.12,0)],z0=0,z1=0.03) | rot(90,0,0) | move(0,-0.055,1.70)
+_PN = [(-3.3,7.7,10,1.2,3,2.60),(4.3,8.4,-14,1.12,3,2.60),(-6.3,9.3,0,1,1,2.25),(-1.2,11.2,0,0.95,1,2.25),(6.9,10.9,0,1.05,3,2.25),(3.0,12.2,0,1,3,2.25),(-4.4,11.8,0,1.05,3,2.25)]
+def pens(c) = [pen(0.62,0.26,q[5]+0.15,q[0]) | scale(q[3]) | move(q[0],q[1],G) for q in _PN if q[4]==c]
+
+# ---- chariot, facing -x
+_wheel = join(torus(0.36,0.042,segs=22,rings=7), cyl(0.075,0.12,segs=10), [box(0.32,0.045,0.03,at=(0.2,0,0)) | rot(0,0,45*k) for k in range(8)]) | rot(90,0,0) | move(0,0,0.36)
+_ch_body = join(box(0.95,0.56,0.07,at=(0.02,0,0.44)), pipe(0.42,0.37,0.42,segs=20) | scale(1.05,0.72,1) | cut(box(1,2,2,at=(0.62,0,0))) | move(-0.02,0,0.68))
+_ch_wood = join(tube([(-0.3,0,0.42),(-0.8,0,0.40),(-1.35,0,0.55),(-1.5,0,0.62)],[0.04,0.035,0.03,0.025],segs=7), cyl(0.028,0.62,axis=y,segs=6,at=(-1.38,0,0.58)), cyl(0.035,0.86,axis=y,segs=7,at=(0,0,0.36)), cyl(0.02,1.35,segs=6,at=(0.20,0,1.10)))
+_ch_gold = join(torus(0.40,0.028,segs=22,rings=6) | scale(1.05,0.72,1) | cut(box(1,2,2,at=(0.62,0,0))) | move(-0.02,0,0.89), [cyl(0.085,0.05,axis=y,segs=10,at=(0,s*0.45,0.36)) for s in (-1,1)], _fin | scale(0.6) | move(0.20,0,1.93), sphere(0.05,segs=8,rings=6,at=(-1.52,0,0.63)))
+_ch_can = [wedge([(0.50,1.62),(0.48,1.67),(0.28,1.82),(0.03,1.95)],10,k) | move(0.20,0,0) for k in range(10)]
+_ch_sc = [scal(0.49,1.64,10,k) | move(0.20,0,0) for k in range(10)]
+_CH = [(0.35,7.2,-24,1.05,1),(5.35,5.35,200,0.9,0),(-5.4,3.3,250,0.95,0),(-3.6,5.75,172,0.85,1),(5.7,-1.2,75,0.9,1)]
+def canop(c, odd) = [put(join(_ch_can[k],_ch_sc[k]),q) for q in _CH if q[4]==c for k in range(10) if k%2==odd]
+
+# ---- weapon rack and shields
+_rack = join([tube([(x,0.18,0),(x,0,0.78)],0.026,segs=6) for x in (-0.5,0.5)], [tube([(x,-0.18,0),(x,0,0.78)],0.026,segs=6) for x in (-0.5,0.5)], cyl(0.026,1.2,axis=x,segs=6,at=(0,0,0.76)), [tube([(x,-0.26,0),(x+0.02,0.03,1.15)],0.016,segs=5) for x in (-0.38,-0.19,0,0.19,0.38)])
+_tips = join([cone(0.045,0,0.20,segs=4) | scale(1,0.4,1) | rot(-14,0,0) | move(x+0.02,0.03,1.14) for x in (-0.38,-0.19,0,0.19,0.38)])
+_sh = revolve([(0,0),(0.24,0),(0.23,0.035),(0.12,0.07),(0,0.08)],segs=16) | rot(68,0,0) | move(0,0,0.22)
+_shg = join(torus(0.235,0.018,segs=16,rings=5), sphere(0.05,segs=8,rings=6,at=(0,0,0.08))) | rot(68,0,0) | move(0,0,0.22)
+_RK = [(-0.95,5.95,6,0.95),(4.85,3.0,-70,0.95),(-5.0,-0.6,70,0.95),(2.9,6.9,-10,0.9),(-4.9,-5.0,60,0.9)]
+_SH = [(-0.55,5.68,10,1,1),(-1.35,5.66,-14,1,0),(4.6,2.6,-60,1,1),(-4.75,-0.2,60,1,0),(3.3,6.6,-20,1,1),(-2.0,6.3,20,1,0),(5.0,-4.6,-40,1,1),(-4.55,4.6,30,0.95,0)]
+
+# ---- elephants with howdahs, facing -x
+_el = join(sphere(0.42,segs=16,rings=10) | scale(1.32,0.95,0.98) | move(0,0,0.82), sphere(0.27,segs=14,rings=9) | scale(1,0.95,1.08) | move(-0.62,0,1.02), tube([(-0.80,0,1.02),(-0.97,0,0.80),(-1.0,0,0.48),(-1.10,0,0.26),(-1.22,0,0.30)],[0.13,0.10,0.075,0.055,0.045],segs=9),
+  [tube([(x,y,0.65),(x,y,0.12),(x,y,0)],[0.17,0.125,0.14],segs=10) for x in (-0.33,0.33) for y in (-0.2,0.2)], [sphere(1,segs=12,rings=7) | scale(0.19,0.045,0.27) | rot(0,0,s*28) | move(-0.52,s*0.33,0.98) for s in (-1,1)], tube([(0.54,0,0.9),(0.62,0,0.6),(0.60,0,0.45)],[0.035,0.022,0.03],segs=6))
+_el_cloth = join(sphere(0.445,segs=16,rings=10) | scale(1.0,0.98,1.0) | cut(box(2,2,1,at=(0,0,-0.52))) | move(0.05,0,0.83), sphere(0.19,segs=10,rings=6) | scale(0.8,0.8,0.75) | move(-0.68,0,1.18))
+_el_gold = join(box(0.52,0.40,0.10,at=(0.05,0,1.30)), [cyl(0.018,0.42,segs=5,at=(0.05+a*0.22,b*0.16,1.52)) for a in (-1,1) for b in (-1,1)], _fin | scale(0.5) | move(0.05,0,1.93))
+_el_can = wedge([(0.40,1.70),(0.36,1.76),(0.18,1.86),(0.03,1.95)],1,0)
+_ecan = revolve([(0,1.70),(0.38,1.70),(0.36,1.76),(0.18,1.86),(0,1.95)],segs=12) | move(0.05,0,0)
+_tusk = [tube([(-0.76,s*0.13,0.88),(-0.90,s*0.16,0.78),(-1.04,s*0.15,0.80)],[0.034,0.026,0.008],segs=6) for s in (-1,1)]
+_EL = [(1.55,9.9,14,0.98),(-1.0,9.0,160,0.85),(5.2,11.6,8,0.95),(0.5,13.4,8,0.95),(-6.9,11.6,170,0.95)]
+
+# ---- parts by material
+cream = join([put(tent(12,0),q) for q in _T], [put(tier(12,0),q) for q in _T if q[5]==1], canop(0,0), canop(1,0), [put(_dm,q) for q in _BN if q[4]!=0], [put(join(_tusk),q) for q in _EL], [icosphere(0.2,1) | scale(1.1,0.8,0.7) | move(q[0],q[1],G+0.1) for q in [(2.4,7.0),(2.1,7.15),(-5.0,6.3),(5.2,7.1),(-4.7,0.9)]]) | mat("cloth_cream", color=(0.83,0.71,0.54), roughness=0.95)
+saffron = join(tents(0), banners(0), canop(0,1), pens(1), [put(_sh,q) for q in _SH if q[4]==0]) | mat("cloth_saffron", color=(0.80,0.44,0.16), roughness=0.95)
+crimson = join(tents(1), banners(1), canop(1,1), pens(3), [put(_sh,q) for q in _SH if q[4]==1], [put(_el_cloth,q) for q in _EL], [put(_ecan,q) for q in _EL]) | mat("cloth_crimson", color=(0.58,0.13,0.15), roughness=0.95)
+indigo = join(tents(2), banners(2)) | mat("cloth_indigo", color=(0.25,0.24,0.46), roughness=0.95)
+doors = join([put(_door,q) for q in _T]) | mat("dark", color=(0.17,0.09,0.09), roughness=1)
+gold = join([put(_fin | move(0,0,2.02+0.33*q[5]),q) for q in _T], [put(join(cyl(0.026,0.66,axis=x,segs=6,at=(0,0,2.14)), sphere(0.055,segs=8,rings=6,at=(0,0,2.42)), [sphere(0.035,segs=6,rings=5,at=(s*0.33,0,2.14)) for s in (-1,1)]),q) for q in _BN], [put(_dm,q) for q in _BN if q[4]==0], [put(_ch_gold,q) for q in _CH], [put(_shg,q) for q in _SH], [put(_el_gold,q) for q in _EL]) | mat("gold", color=(0.95,0.70,0.22), metallic=0.55, roughness=0.35)
+poles = join([put(cyl(0.03,2.42,z0=0,segs=6) | move(0,0.03,0),q) for q in _BN], [put(_ch_wood,q) for q in _CH], [put(_rack,q) for q in _RK], [put(join([_wheel | move(0,s*0.38,0) for s in (-1,1)]),q) for q in _CH],
+  _wheel | rot(0,68,0) | rot(0,0,30) | move(4.45,0.0,G+0.12), [cyl(0.05,0.42,axis=x,segs=6) | rot(0,-20,60*k) | move(-0.15,6.35,G+0.08) for k in range(3)]) | mat("wood", color=(0.40,0.23,0.15), roughness=0.95)
+chariots = join([put(_ch_body,q) for q in _CH]) | mat("lacquer", color=(0.56,0.17,0.12), roughness=0.6)
+steel = join([put(_tips,q) for q in _RK]) | mat("steel", color=(0.80,0.82,0.86), metallic=0.5, roughness=0.35)
+elephants = join([put(_el,q) for q in _EL]) | mat("elephant", color=(0.42,0.38,0.42), roughness=1)
+eyes = join([put(join([sphere(0.035,segs=6,rings=5,at=(-0.80,s*0.17,1.08)) for s in (-1,1)]),q) for q in _EL]) | mat("dark", color=(0.17,0.09,0.09), roughness=1)
+_fl2 = revolve([(0,0),(0.09,0.05),(0.10,0.12),(0.05,0.24),(0,0.36)],segs=7)
+fire = join([join(_fl2, _fl2 | scale(0.6) | move(0.09,0.03,0), _fl2 | scale(0.5) | move(-0.08,-0.05,0)) | move(q[0],q[1],q[2]) for q in [(-0.15,6.35,G+0.08),(5.55,2.2,0.42),(-5.6,1.3,0.42),(2.0,5.35,0.42),(-2.25,5.35,0.42)]]) | mat("flame", color=(1,0.60,0.18), emissive=(1,0.50,0.12), emission=2.5)
+_br = join(revolve([(0,0.55),(0.07,0.56),(0.17,0.70),(0.18,0.76),(0.14,0.76),(0,0.70)],segs=12), [tube([(0.17*cos(a),0.17*sin(a),0),(0.03*cos(a),0.03*sin(a),0.38),(0.12*cos(a),0.12*sin(a),0.66)],0.018,segs=5) for a in (0.5,2.6,4.7)])
+braziers = join([_br | move(q[0],q[1],G) for q in [(5.55,2.2),(-5.6,1.3),(2.0,5.35),(-2.25,5.35)]], [revolve([(0,0),(0.10,0),(0.17,0.10),(0.15,0.20),(0.07,0.27),(0.10,0.31),(0,0.31)],segs=12) | scale(q[2]) | move(q[0],q[1],G) for q in [(-2.0,7.0,1),(-1.75,7.25,0.8),(5.9,6.4,1),(-5.2,5.9,1),(4.6,-1.9,0.9)]]) | mat("clay", color=(0.58,0.27,0.17), roughness=0.9)
+_rk = icosphere(1,1) | intersect(box(1.55,1.5,1.35) | rot(12,8,20)) | scale(1,0.85,0.7)
+_RC = [(-4.05,3.6,0.16),(-3.95,-1.7,0.18),(-4.1,-2.1,0.11),(4.0,2.0,0.16),(4.1,-2.5,0.17),(3.95,4.2,0.13),(-1.9,-7.0,0.24),(-2.4,-6.8,0.15),(2.6,-7.3,0.26),(4.9,6.6,0.22),(-0.2,8.3,0.2),(3.6,10.2,0.35),(-5.2,-6.3,0.3),(5.1,-5.8,0.3),(-3.1,10.2,0.3),(1.2,5.2,0.13)]
+rocks = join([_rk | scale(_RC[i][2]) | rot(0,0,i*67) | move(_RC[i][0],_RC[i][1],G+_RC[i][2]*0.25) for i in range(len(_RC))]) | mat("rock", color=(0.47,0.38,0.37), roughness=1)
+_bl = cone(0.024,0,0.24,segs=3)
+_tuft = join([_bl | scale(1,1,0.7+0.3*rand(k)) | rot(0,18+16*rand(k,seed=2),72*k) for k in range(5)])
+tufts = join([_tuft | scale(0.8+0.7*q[2]) | rot(0,0,q[2]*360) | move(q[0],q[1],G) for q in pick(21,190,-6.2,6.4,-8.5,10) if free(q)]) | mat("dry_grass", color=(0.72,0.56,0.28), roughness=1)
