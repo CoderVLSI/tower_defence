@@ -1,0 +1,951 @@
+class_name Hud
+extends CanvasLayer
+## The whole interface: title, prep HUD, battle HUD, sheets, results, blessings. Built in code, driven by RunState signals.
+
+signal start_pressed
+signal continue_pressed
+signal blessing_chosen(id: String)
+signal restart_pressed
+signal speed_toggled(speed: float)
+signal sfx(name: String)
+signal new_run_pressed
+signal load_run_pressed
+signal title_pressed                    # leave the run and return to the title
+signal mute_toggled(muted: bool)
+
+const W := 1080.0
+const TOP_H := 240.0
+const BOT_H := 560.0
+
+var run: RunState
+var board: Node3D
+var muted := false: set = _set_muted
+
+var root: Control
+var _top: UiPanel
+var _bot: UiPanel
+var _hud: Control                       # everything that belongs to a run in progress
+var _bar: UiPanel                       # slim battle bar
+var _boss: Control
+var _modal: Control                     # one modal at a time, above the HUD
+var _toasts: VBoxContainer
+var _title: Control
+var _sell: UiDraw
+var _drag: Dictionary = {}
+var _drag_value := 0
+var _sim: BattleSim
+var _speed := 1.0
+var _bosses: Array = []
+var _safe_top := 0.0
+var _safe_bot := 0.0
+var _bot_y := 0.0
+var _last_act := ""
+var _shown_gold := 0.0
+var _last_level := 0
+var _slide: Tween
+var _intro: UiDraw
+var _intro_t := 0.0
+var _modal_close := Callable()          # what the back button / scrim tap does; invalid = modal must be answered
+var _modal_kind := ""
+
+var _act_name: Label
+var _act_deva: Label
+var _life: UiDraw
+var _track: UiDraw
+var _bless_row: HBoxContainer
+var _chips: Control
+var _gold: UiDraw
+var _level: UiDraw
+var _field: UiDraw
+var _cards: Array[UiShopCard] = []
+var _b_reroll: UiButton
+var _b_xp: UiButton
+var _b_lock: UiButton
+var _b_start: UiButton
+var _b_speed: UiButton
+var _timer: UiDraw
+
+# ---------------------------------------------------------------- construction
+
+func _init() -> void:
+	layer = 10
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+func _ready() -> void:
+	_build()
+	get_viewport().size_changed.connect(_layout)
+	_layout()
+
+func _build() -> void:
+	if root: return
+	root = Control.new()
+	root.theme = UiKit.theme()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	_hud = _pane(root)
+	_build_top()
+	_build_bottom()
+	_build_battle()
+	_toasts = VBoxContainer.new()
+	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toasts.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_toasts.add_theme_constant_override("separation", 10)
+	root.add_child(_toasts)
+	_hud.visible = false
+
+func _pane(parent: Control) -> Control:
+	var c := Control.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(c)
+	return UiKit.full(c)
+
+func _btn(parent: Control, b: UiButton, x: float, y: float, w: float, h: float, fn: Callable, sound := "tap") -> UiButton:
+	UiKit.place(parent, b, x, y, w, h)
+	b.pressed.connect(func() -> void:
+		if sound != "": sfx.emit(sound)
+		fn.call())
+	return b
+
+func _build_top() -> void:
+	_top = UiPanel.band(-1)
+	_top.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hud.add_child(_top)
+	var c := _pane(_top); c.name = "In"
+	_act_name = UiKit.place(c, UiKit.label("", 34, UiKit.GOLD_HI, UiKit.display), 20, 2, 386, 46)
+	_act_deva = UiKit.place(c, UiKit.label("", 28, UiKit.DIM, UiKit.display), 20, 44, 386, 40)
+	_bless_row = HBoxContainer.new()
+	_bless_row.add_theme_constant_override("separation", 0)
+	_bless_row.alignment = BoxContainer.ALIGNMENT_END
+	_bless_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiKit.place(c, _bless_row, 412, 0, 356, 88)
+	_life = UiKit.place(c, UiDraw.make(_draw_life), 776, 4, 190, 80)
+	_btn(c, UiButton.make("", "menu"), 980, 2, 88, 88, open_menu)
+	_track = UiKit.place(c, UiDraw.make(_draw_track), 16, 91, W - 32, 34)
+	_chips = UiKit.place(c, Control.new(), 16, 126, W - 32, 88)
+	_chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _build_bottom() -> void:
+	_bot = UiPanel.band(1)
+	_bot.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hud.add_child(_bot)
+	var c := _pane(_bot); c.name = "In"
+	_gold = UiKit.place(c, UiDraw.make(_draw_gold), 20, 32, 330, 80)
+	_level = UiKit.place(c, UiDraw.make(_draw_level), 366, 32, 436, 80)
+	_field = UiKit.place(c, UiDraw.make(_draw_field), 818, 32, 242, 80)
+	var cw := (W - 32 - 4 * 12) / 5.0
+	for i in Db.SHOP_SLOTS:
+		var card := UiShopCard.new()
+		UiKit.place(c, card, 16 + i * (cw + 12), 124, cw, 296)
+		card.pressed.connect(_on_card.bind(i))
+		card.inspect.connect(func(id: String) -> void:
+			sfx.emit("tap")
+			inspect({"id": id, "star": 1, "shop": true}))
+		_cards.append(card)
+	_b_lock = _btn(c, UiButton.make("", "unlock"), 16, 434, 112, 110, func() -> void: run.toggle_lock())
+	_b_reroll = _btn(c, UiButton.make("Reroll", "reroll", false, 32), 140, 434, 214, 110, _on_reroll, "")
+	_b_xp = _btn(c, UiButton.make("Buy XP", "xp", false, 32), 366, 434, 214, 110, _on_xp, "")
+	_b_start = _btn(c, UiButton.make("Begin Battle", "", true, 46), 592, 434, 472, 110, func() -> void: start_pressed.emit(), "")
+	_sell = UiKit.place(_bot, UiDraw.make(_draw_sell), 20, 40, W - 40, BOT_H - 60)
+	_sell.visible = false
+
+func _build_battle() -> void:
+	_bar = UiPanel.band(1)
+	_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hud.add_child(_bar)
+	_timer = UiKit.place(_bar, UiDraw.make(_draw_timer), 24, 34, 700, 100)
+	_b_speed = _btn(_bar, UiButton.make("Speed x1", "", false, 38), W - 324, 36, 300, 100, _on_speed)
+	_boss = _pane(_hud)
+	_boss.visible = false
+
+func bind(run_: RunState, board_: Node3D) -> void:
+	_build()
+	run = run_
+	board = board_
+	run.changed.connect(refresh)
+	run.phase_changed.connect(_on_phase)
+	run.blessing_offered.connect(show_blessings)
+	run.message.connect(toast)
+	run.run_over.connect(show_over)
+	run.merged.connect(func(p: Dictionary) -> void:
+		toast("%s ascends to %d stars" % [Db.def(p["id"])["name"], p["star"]]))
+	if board:
+		board.set("ui_blocker", blocks)
+		board.connect("piece_tapped", inspect)
+		board.connect("piece_drag", _on_drag)
+		board.connect("sell_dropped", _on_sell_dropped)
+	_layout()
+
+# ---------------------------------------------------------------- layout
+
+func _layout() -> void:
+	if root == null or not is_inside_tree(): return
+	var vs := get_viewport().get_visible_rect().size
+	root.position = Vector2.ZERO
+	root.size = vs
+	_safe_top = 0.0; _safe_bot = 0.0
+	if OS.has_feature("mobile"):
+		var win := Vector2(DisplayServer.window_get_size()); var sa := DisplayServer.get_display_safe_area()
+		if win.y > 0 and sa.size.y > 0:
+			var k := vs.y / win.y
+			_safe_top = clampf(sa.position.y * k, 0, 160)
+			_safe_bot = clampf((win.y - sa.end.y) * k, 0, 110)
+	# phones without extra height have no room to spare: keep the board window intact
+	var spare := maxf(0.0, vs.y - 1920.0)
+	_safe_bot = minf(_safe_bot, spare)
+	_top.position = Vector2.ZERO
+	_top.size = Vector2(W, TOP_H + _safe_top)
+	(_top.get_node("In") as Control).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	(_top.get_node("In") as Control).offset_top = _safe_top
+	_bot_y = vs.y - BOT_H - _safe_bot
+	_bot.size = Vector2(W, BOT_H + _safe_bot)
+	_bar.size = Vector2(W, 156 + _safe_bot)
+	_place_panels(false)
+	_toasts.position = Vector2(60, TOP_H + _safe_top + 100)
+	_toasts.size = Vector2(W - 120, 300)
+	_update_sell_rect()
+
+func _place_panels(animate: bool) -> void:
+	var vs := root.size
+	var fighting := run != null and run.phase != RunState.Phase.PREP
+	var bot := vs.y + 40 if fighting else _bot_y
+	var bar := vs.y - _bar.size.y if run != null and run.phase == RunState.Phase.BATTLE else vs.y + 40
+	if _slide: _slide.kill()
+	if animate:
+		_slide = create_tween().set_parallel().set_ignore_time_scale().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_slide.tween_property(_bot, "position:y", bot, 0.4)
+		_slide.tween_property(_bar, "position:y", bar, 0.4)
+	else:
+		_bot.position.y = bot
+		_bar.position.y = bar
+
+## True where the interface covers the board (screen position in viewport coordinates).
+func blocks(pos: Vector2) -> bool:
+	if _title and _title.visible: return true
+	if _modal: return true
+	if not _hud.visible: return false
+	if pos.y < TOP_H + _safe_top: return true
+	if _bot.get_global_rect().has_point(pos) or _bar.get_global_rect().has_point(pos): return true
+	return false
+
+# ---------------------------------------------------------------- refreshing
+
+func refresh() -> void:
+	if run == null: return
+	var act := Db.act_for_round(run.round_no)
+	var num: int = Db.ACTS.values().find(act) + 1
+	_act_name.text = act["name"]
+	_act_name.add_theme_font_size_override("font_size", UiKit.fit(act["name"], UiKit.display, 38, 384))
+	_act_deva.text = "Act %s   %s" % [UiKit.roman(num), act["deva"]]
+	_refresh_blessings()
+	_refresh_chips()
+	for i in _cards.size():
+		var id: String = run.shop[i] if i < run.shop.size() else ""
+		var copies := 0; var held := false
+		if id != "":
+			for p: Dictionary in run.pieces.values():
+				if p["id"] == id:
+					held = true
+					if p["star"] == 1: copies += 1
+		_cards[i].show_offer(id, run.gold, copies, held)
+	_b_reroll.sub = "Free x%d" % run.free_rerolls if run.free_rerolls > 0 else str(Db.REROLL_COST)
+	_b_reroll.sub_icon = "" if run.free_rerolls > 0 else "coin"
+	_b_reroll.dim = run.free_rerolls == 0 and run.gold < Db.REROLL_COST
+	var maxed := run.level >= Db.MAX_LEVEL
+	_b_xp.sub = "Highest" if maxed else str(Db.XP_COST)
+	_b_xp.sub_icon = "" if maxed else "coin"
+	_b_xp.dim = maxed or run.gold < Db.XP_COST
+	_b_lock.icon_id = "lock" if run.shop_locked else "unlock"
+	_b_lock.active = run.shop_locked
+	_b_start.dim = run.board_pieces().is_empty()
+	if run.level > _last_level and _last_level > 0 and _hud.visible:
+		sfx.emit("level_up")
+		toast("Level %d: %d heroes may take the field" % [run.level, run.team_size()])
+	_last_level = run.level
+	for d: UiDraw in [_life, _track, _gold, _level, _field]: d.queue_redraw()
+
+func _refresh_blessings() -> void:
+	if _bless_row.get_child_count() == run.blessings.size() and _bless_row.get_meta("ids", []) == run.blessings: return
+	UiKit.clear(_bless_row)
+	_bless_row.set_meta("ids", run.blessings.duplicate())
+	for id: String in run.blessings:
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		for s in ["normal", "hover", "pressed", "focus"]: b.add_theme_stylebox_override(s, StyleBoxEmpty.new())
+		b.custom_minimum_size = Vector2(88, 88)
+		b.draw.connect(func() -> void: draw_emblem(b, id, b.size * 0.5, 36))
+		b.pressed.connect(func() -> void:
+			sfx.emit("tap")
+			_show_blessing_detail(id))
+		_bless_row.add_child(b)
+
+static func draw_emblem(ci: CanvasItem, id: String, c: Vector2, r: float) -> void:
+	var col: Color = Db.BLESSINGS[id]["color"]
+	ci.draw_circle(c, r, Color("1c1030").lerp(col, 0.22), true, -1, true)
+	ci.draw_circle(c, r * 0.8, Color(col, 0.14), true, -1, true)
+	ci.draw_arc(c, r, 0, TAU, 64, UiKit.GOLD, maxf(2.0, r * 0.045), true)
+	if r > 60:
+		ci.draw_arc(c, r * 0.88, 0, TAU, 64, Color(UiKit.GOLD, 0.5), 1.5, true)
+		for i in 24: ci.draw_circle(c + Vector2.from_angle(TAU * i / 24) * r * 0.94, r * 0.018, UiKit.GOLD_HI, true, -1, true)
+	UiIcons.draw(ci, UiIcons.BLESSING_ICON[id], c, r * 0.60, col.lightened(0.28), col.darkened(0.42))
+
+func _refresh_chips() -> void:
+	var list := run.active_traits()
+	var w := (W - 32 - 7 * 8) / 8.0
+	while _chips.get_child_count() < list.size():
+		var chip := UiChip.new()
+		UiKit.place(_chips, chip, _chips.get_child_count() * (w + 8), 0, w, 88)
+		chip.pressed.connect(func() -> void:
+			sfx.emit("tap")
+			_show_trait(chip.info))
+	for i in _chips.get_child_count():
+		var ch: UiChip = _chips.get_child(i)
+		ch.visible = i < list.size()
+		if ch.visible: ch.show_trait(list[i])
+	var hint: Label = _chips.get_meta("hint") if _chips.has_meta("hint") else null
+	if hint == null:
+		hint = UiKit.label("Heroes of one kin or calling strengthen each other.", 28, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER)
+		_top.get_node("In").add_child(hint)
+		hint.position = Vector2(16, 126); hint.size = Vector2(W - 32, 88)
+		_chips.set_meta("hint", hint)
+	hint.visible = list.is_empty()
+
+func _process(dt: float) -> void:
+	if run == null or not _hud.visible: return
+	var rd := dt / maxf(Engine.time_scale, 0.01)
+	if _intro: _run_intro(rd)
+	if absf(_shown_gold - run.gold) > 0.05:
+		_shown_gold = move_toward(_shown_gold, run.gold, maxf(12.0, absf(run.gold - _shown_gold) * 6.0) * rd)
+		_gold.queue_redraw()
+	if run.phase == RunState.Phase.BATTLE:
+		_timer.queue_redraw()
+		for b: UiDraw in _bosses: b.queue_redraw()
+
+# ---------------------------------------------------------------- drawn parts
+
+func _niche(c: Control, fill := 0.30) -> void:
+	c.draw_style_box(UiKit.box(Color(0, 0, 0, fill), Color(UiKit.GOLD_LO, 0.7), 2, 18), Rect2(Vector2.ZERO, c.size))
+
+func _draw_life(c: Control) -> void:
+	if run == null: return
+	_niche(c)
+	UiIcons.draw(c, "flame", Vector2(44, 40), 30)
+	var frac := clampf(run.life / float(Db.START_LIFE), 0, 1)
+	UiKit.text(c, UiKit.bold, Rect2(80, 4, 100, 52), str(run.life), 44, UiKit.IVORY if frac > 0.3 else UiKit.RED)
+	c.draw_style_box(UiKit.box(Color(0, 0, 0, 0.5), Color.TRANSPARENT, 0, 5), Rect2(84, 57, 92, 10))
+	if frac > 0: c.draw_style_box(UiKit.box(Color("ff9a3c") if frac > 0.3 else UiKit.RED, Color.TRANSPARENT, 0, 5), Rect2(84, 57, maxf(10, 92 * frac), 10))
+
+func _draw_track(c: Control) -> void:
+	if run == null: return
+	var n := Db.MAX_ROUND; var y := 17.0; var x0 := 26.0; var step := (c.size.x - 52) / (n - 1)
+	c.draw_line(Vector2(x0, y), Vector2(x0 + step * (n - 1), y), Color(UiKit.GOLD_LO, 0.8), 3, true)
+	c.draw_line(Vector2(x0, y), Vector2(x0 + step * (run.round_no - 1), y), UiKit.GOLD, 4, true)
+	for r in range(1, n + 1):
+		var p := Vector2(x0 + step * (r - 1), y); var boss := _has_boss(r)
+		var col := UiKit.GOLD if r < run.round_no else (UiKit.GOLD_HI if r == run.round_no else Color("5b4048"))
+		if r == run.round_no:
+			c.draw_circle(p, 17, Color("a8432c"), true, -1, true)
+			c.draw_arc(p, 17, 0, TAU, 32, UiKit.GOLD_HI, 2.5, true)
+			UiKit.text(c, UiKit.bold, Rect2(p.x - 20, p.y - 17, 40, 34), str(r), 26, UiKit.IVORY)
+			if boss:
+				for s: float in [-1.0, 1.0]: UiIcons.draw(c, "diamond", p + Vector2(25 * s, 0), 7, UiKit.RED)
+		elif boss:
+			UiIcons.draw(c, "diamond", p, 15, UiKit.GOLD_LO if r < run.round_no else UiKit.RED)
+			UiIcons.draw(c, "diamond", p, 7, UiKit.MAROON_LO)
+		else:
+			c.draw_circle(p, 7, col, true, -1, true)
+
+static func _has_boss(r: int) -> bool:
+	for w: Array in Db.WAVES[r]:
+		if Db.ENEMIES[w[0]].get("boss", false): return true
+	return false
+
+func _draw_gold(c: Control) -> void:
+	if run == null: return
+	_niche(c)
+	UiIcons.draw(c, "coin", Vector2(42, 40), 28)
+	var s := str(roundi(_shown_gold))
+	UiKit.text(c, UiKit.bold, Rect2(82, 0, 90, 80), s, 48, UiKit.GOLD_HI, HORIZONTAL_ALIGNMENT_LEFT)
+	var i := mini(RunState.MAX_INTEREST, run.gold / 10)
+	UiKit.text(c, UiKit.body, Rect2(158, 6, 164, 36), "Interest +%d" % i, 26, UiKit.GOLD_HI if i > 0 else UiKit.DIM)
+	for k in RunState.MAX_INTEREST: c.draw_circle(Vector2(188 + k * 26, 56), 8, UiKit.GOLD if k < i else Color(UiKit.GOLD_LO, 0.5), true, -1, true)
+
+func _draw_level(c: Control) -> void:
+	if run == null: return
+	_niche(c)
+	UiKit.text(c, UiKit.display, Rect2(18, 0, 150, 80), "Level %d" % run.level, 38, UiKit.IVORY, HORIZONTAL_ALIGNMENT_LEFT)
+	var need: int = Db.XP_TO_LEVEL.get(run.level, 0)
+	var r := Rect2(176, 22, 240, 36)
+	c.draw_style_box(UiKit.box(Color(0, 0, 0, 0.5), Color(UiKit.GOLD_LO, 0.8), 2, 18), r)
+	var f := 1.0 if need == 0 else clampf(float(run.xp) / need, 0, 1)
+	if f > 0: c.draw_style_box(UiKit.box(Color("6a55c8"), Color("a998ff"), 1, 15), Rect2(r.position + Vector2(3, 3), Vector2(maxf(30, (r.size.x - 6) * f), r.size.y - 6)))
+	UiKit.text(c, UiKit.bold, r, "Highest" if need == 0 else "%d / %d xp" % [run.xp, need], 26, UiKit.IVORY)
+
+func _draw_field(c: Control) -> void:
+	if run == null: return
+	_niche(c)
+	var n := run.board_pieces().size(); var m := run.team_size()
+	UiIcons.draw(c, "heroes", Vector2(38, 40), 24, UiKit.GOLD)
+	UiKit.text(c, UiKit.bold, Rect2(72, 0, 80, 80), "%d/%d" % [n, m], 42, UiKit.GREEN if n == m else UiKit.GOLD_HI)
+	UiKit.text(c, UiKit.body, Rect2(150, 0, 86, 80), "on field", 26, UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT)
+
+func _draw_timer(c: Control) -> void:
+	if run == null: return
+	var t := _sim.time if _sim else 0.0
+	var left := maxf(0.0, 40.0 - t)
+	UiIcons.draw(c, "hourglass", Vector2(38, 50), 30, UiKit.GOLD if left > 10 else UiKit.RED)
+	UiKit.text(c, UiKit.bold, Rect2(82, 0, 110, 100), "%d s" % ceili(left), 46, UiKit.IVORY if left > 10 else UiKit.RED, HORIZONTAL_ALIGNMENT_LEFT)
+	var h := 0; var f := 0
+	if _sim:
+		for u: Dictionary in _sim.units.values():
+			if u["alive"]:
+				if u["team"] == 0: h += 1
+				else: f += 1
+	UiKit.text(c, UiKit.display, Rect2(210, 0, 240, 100), "Heroes %d" % h, 38, UiKit.GOLD_HI)
+	UiKit.text(c, UiKit.display, Rect2(450, 0, 240, 100), "Asuras %d" % f, 38, Color("e89a8a"))
+
+func _draw_sell(c: Control) -> void:
+	var r := Rect2(Vector2.ZERO, c.size)
+	c.draw_style_box(UiKit.box(Color(0.5, 0.13, 0.12, 0.55), UiKit.GOLD_HI, 4, 30), r)
+	c.draw_style_box(UiKit.box(Color.TRANSPARENT, Color(UiKit.GOLD_HI, 0.35), 2, 22), r.grow(-14))
+	var mid := r.get_center()
+	UiKit.text(c, UiKit.display, Rect2(0, mid.y - 150, r.size.x, 80), "Release to sell", 60, UiKit.IVORY)
+	if _drag.has("id"): UiKit.text(c, UiKit.body, Rect2(0, mid.y - 70, r.size.x, 50), "%s, %d star%s" % [Db.def(_drag["id"])["name"], _drag["star"], "" if _drag["star"] == 1 else "s"], 34, UiKit.DIM)
+	UiIcons.draw(c, "coin", mid + Vector2(-60, 60), 46)
+	UiKit.text(c, UiKit.bold, Rect2(mid.x + 6, mid.y + 10, 200, 100), "+%d" % _drag_value, 76, UiKit.GOLD_HI, HORIZONTAL_ALIGNMENT_LEFT)
+
+# ---------------------------------------------------------------- shop actions
+
+func _on_card(i: int) -> void:
+	if _cards[i].long_pressed: return
+	if run.phase != RunState.Phase.PREP: return
+	if run.buy(i): sfx.emit("buy")
+	else: _deny(_cards[i])
+
+func _on_reroll() -> void:
+	if run.reroll():
+		sfx.emit("reroll")
+		for i in _cards.size():
+			var c := _cards[i]
+			c.modulate.a = 0.0
+			var tw := create_tween().set_ignore_time_scale()
+			tw.tween_interval(0.04 * i)
+			tw.tween_property(c, "modulate:a", 1.0, 0.16)
+	else: _deny(_b_reroll)
+
+func _on_xp() -> void:
+	var before := run.level
+	if run.buy_xp():
+		if run.level == before: sfx.emit("coin")
+	else: _deny(_b_xp)
+
+func _deny(c: Control) -> void:
+	sfx.emit("deny")
+	if c.has_meta("shaking"): return
+	c.set_meta("shaking", true)
+	var x := c.position.x
+	var tw := create_tween().set_ignore_time_scale()
+	for d: float in [10.0, -8.0, 5.0, 0.0]: tw.tween_property(c, "position:x", x + d, 0.045)
+	tw.tween_callback(func() -> void: c.remove_meta("shaking"))
+
+func _on_drag(piece: Dictionary, active: bool) -> void:
+	_drag = piece if active else {}
+	if active: _drag_value = Db.sell_value(piece["id"], piece["star"])
+	_sell.visible = active
+	(_bot.get_node("In") as Control).visible = not active
+	# While dragging, the pointer must keep reaching the board even above the sell zone.
+	_hud.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED if active else Control.MOUSE_BEHAVIOR_INHERITED
+	_sell.queue_redraw()
+	_update_sell_rect()
+
+func _update_sell_rect() -> void:
+	if board == null: return
+	board.set("sell_rect", Rect2(0, _bot_y, W, BOT_H + _safe_bot) if run and run.phase == RunState.Phase.PREP else Rect2())
+
+func _on_sell_dropped(key: int) -> void:
+	if run.sell(key): sfx.emit("sell")
+
+func _on_speed() -> void:
+	set_speed(2.0 if _speed < 1.5 else 1.0)
+	speed_toggled.emit(_speed)
+
+func set_speed(s: float) -> void:
+	_speed = s
+	_b_speed.caption = "Speed x%d" % roundi(s)
+	_b_speed.active = s > 1.5
+
+# ---------------------------------------------------------------- phases
+
+func _on_phase(p: int) -> void:
+	_on_drag({}, false)
+	_place_panels(_hud.visible)
+	_update_sell_rect()
+	if p == RunState.Phase.PREP:
+		_sim = null
+		_clear_bosses()
+		close_modal()
+		if _hud.visible: _maybe_act_intro()
+
+## Called by main with the sim that BoardView is about to play.
+func begin_battle(sim: BattleSim) -> void:
+	_sim = sim
+	close_modal()
+	_clear_bosses()
+	var y := TOP_H + _safe_top + 10
+	for u: Dictionary in sim.units.values():
+		if u["team"] == 1 and Db.ENEMIES[u["id"]].get("boss", false):
+			var b := UiDraw.make(_draw_boss.bind(u))
+			UiKit.place(_boss, b, 90, y, W - 180, 76)
+			_bosses.append(b)
+			y += 82
+	_boss.visible = not _bosses.is_empty()
+
+func _clear_bosses() -> void:
+	for b: Node in _bosses: b.queue_free()
+	_bosses.clear()
+	_boss.visible = false
+
+func _draw_boss(c: Control, u: Dictionary) -> void:
+	c.draw_style_box(UiKit.box(Color(0.10, 0.03, 0.07, 0.85), UiKit.GOLD, 2, 16, 0, 8), Rect2(Vector2.ZERO, c.size))
+	var d: Dictionary = Db.ENEMIES[u["id"]]
+	UiKit.text(c, UiKit.display, Rect2(24, 2, 420, 42), d["name"], 32, UiKit.IVORY, HORIZONTAL_ALIGNMENT_LEFT)
+	UiKit.text(c, UiKit.display, Rect2(c.size.x - 324, 2, 300, 42), d["deva"], 30, UiKit.DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	var r := Rect2(20, 46, c.size.x - 40, 18); var f := clampf(float(u["hp"]) / maxf(1.0, u["max_hp"]), 0, 1)
+	c.draw_style_box(UiKit.box(Color(0, 0, 0, 0.6), Color(UiKit.GOLD_LO, 0.8), 1, 9), r)
+	if f > 0: c.draw_style_box(UiKit.box(Color("d8402f"), Color("ff9a6a"), 1, 8), Rect2(r.position + Vector2(2, 2), Vector2(maxf(16, (r.size.x - 4) * f), 14)))
+
+# ---------------------------------------------------------------- modals
+
+func _open(kind: String, w: float, h: float, close: Callable, dim := 0.62, bottom := false) -> UiPanel:
+	close_modal()
+	_modal_kind = kind
+	_modal_close = close
+	_modal = Control.new()
+	_modal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_modal)
+	UiKit.full(_modal)
+	root.move_child(_toasts, -1)
+	var scrim := ColorRect.new()
+	scrim.color = Color(0.05, 0.02, 0.07, dim)
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_modal.add_child(scrim)
+	UiKit.full(scrim)
+	scrim.modulate.a = 0
+	create_tween().set_ignore_time_scale().tween_property(scrim, "modulate:a", 1.0, 0.18)
+	scrim.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and not e.pressed and _modal_close.is_valid(): _modal_close.call())
+	var p := UiPanel.make()
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	_modal.add_child(p)
+	p.size = Vector2(w, h)
+	p.position = Vector2((W - w) * 0.5, (root.size.y - h) * 0.5)
+	if bottom:
+		p.position.y = root.size.y - h - 24 - _safe_bot
+		var y := p.position.y
+		p.position.y = root.size.y
+		create_tween().set_ignore_time_scale().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).tween_property(p, "position:y", y, 0.26)
+	else: UiKit.pop(p)
+	return p
+
+func close_modal() -> void:
+	if _modal:
+		_modal.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+		var m := _modal
+		_modal = null
+		var tw := create_tween().set_ignore_time_scale()
+		tw.tween_property(m, "modulate:a", 0.0, 0.14)
+		tw.tween_callback(m.queue_free)
+	_modal_kind = ""
+	_modal_close = Callable()
+	if is_inside_tree() and get_tree().paused: get_tree().paused = false
+
+## Android back. Returns false when nothing handled it (the title is showing without a dialog).
+func handle_back() -> bool:
+	if _modal:
+		if _modal_close.is_valid(): _modal_close.call()
+		return true
+	if _title and _title.visible: return false
+	if _hud.visible: open_menu()
+	return true
+
+func open_menu() -> void:
+	if run == null or _modal: return
+	var p := _open("menu", 760, 720, close_modal)
+	get_tree().paused = run.phase == RunState.Phase.BATTLE
+	UiKit.place(p, UiKit.label("Paused" if get_tree().paused else "Menu", 60, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 40, 680, 90)
+	_btn(p, UiButton.make("Resume", "", true, 44), 90, 156, 580, 112, close_modal)
+	_sound_button(p, 90, 288, 580, 112)
+	_btn(p, UiButton.make("How to play", "", false, 38), 90, 420, 580, 112, show_help)
+	_btn(p, UiButton.make("Leave to title", "", false, 38), 90, 552, 580, 112, func() -> void:
+		close_modal()
+		title_pressed.emit())
+
+func _sound_button(p: Control, x: float, y: float, w: float, h: float) -> void:
+	var b := UiButton.make("", "sound", false, 38)
+	var upd := func() -> void:
+		b.icon_id = "muted" if muted else "sound"
+		b.caption = "Sound off" if muted else "Sound on"
+	upd.call()
+	_btn(p, b, x, y, w, h, func() -> void:
+		muted = not muted
+		mute_toggled.emit(muted)
+		upd.call())
+
+func _set_muted(v: bool) -> void: muted = v
+
+func show_help() -> void:
+	var p := _open("help", 960, 1180, close_modal)
+	UiKit.place(p, UiKit.label("How to play", 60, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 36, 880, 90)
+	var rows := [["coin", "Tap a hero in the shop to recruit. Hold to read more."],
+		["heroes", "Drag heroes from the bench onto your half of the field. Your level sets how many may fight."],
+		["star", "Three copies of a hero join into one of a higher star."],
+		["wheel", "Heroes who share a kin or a calling strengthen each other. Tap the chips above the field to see how."],
+		["bow", "Battle runs by itself. Place sturdy warriors in front and archers behind."],
+		["lotus", "After some rounds a blessing is offered. Choose one of three."],
+		["flame", "Defeat costs life. Hold the flame through fifteen rounds."]]
+	for i in rows.size():
+		var y := 146.0 + i * 122
+		UiKit.place(p, UiDraw.icon(rows[i][0], UiKit.GOLD), 56, y + 18, 72, 72)
+		var l := UiKit.label(rows[i][1], 32)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.add_theme_constant_override("line_spacing", -6)
+		UiKit.place(p, l, 156, y, 748, 112)
+	_btn(p, UiButton.make("Understood", "", true, 42), 280, 1024, 400, 112, close_modal)
+
+func _rich(p: Control, bb: String, x: float, y: float, w: float, h: float, px := 30, center := false) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.scroll_active = false
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.add_theme_font_size_override("normal_font_size", px)
+	r.add_theme_font_size_override("bold_font_size", px)
+	r.add_theme_constant_override("line_separation", -4)
+	r.text = "[center]%s[/center]" % bb if center else bb
+	return UiKit.place(p, r, x, y, w, h)
+
+func _show_trait(t: Dictionary) -> void:
+	var tr: Dictionary = Db.TRAITS[t["id"]]; var col: Color = tr["color"]
+	var tiers: Array = tr["tiers"]
+	var members: Array = Db.UNITS.keys().filter(func(u: String) -> bool: return Db.UNITS[u]["origin"] == t["id"] or Db.UNITS[u]["cls"] == t["id"])
+	var h := 330.0 + tiers.size() * 92 + (250 if members.size() > 4 else 224)
+	var p := _open("trait", 960, h, close_modal)
+	p.accent = col.lerp(UiKit.GOLD, 0.6)
+	UiKit.place(p, UiDraw.make(func(c: Control) -> void:
+		c.draw_circle(c.size * 0.5, 62, col.darkened(0.15), true, -1, true)
+		c.draw_arc(c.size * 0.5, 62, 0, TAU, 48, UiKit.GOLD, 3, true)
+		UiIcons.draw(c, UiIcons.TRAIT_ICON[t["id"]], c.size * 0.5, 40, UiKit.IVORY, col.darkened(0.45))), 56, 52, 130, 130)
+	UiKit.place(p, UiKit.label(tr["name"], 54, UiKit.GOLD_HI, UiKit.display), 214, 46, 400, 76)
+	UiKit.place(p, UiKit.label(tr["deva"], 40, UiKit.DIM, UiKit.display, HORIZONTAL_ALIGNMENT_RIGHT), 600, 50, 300, 70)
+	UiKit.place(p, UiKit.label("%s, %d on the field" % ["Kin" if tr["kind"] == "origin" else "Calling", t["count"]], 30, UiKit.DIM), 214, 122, 680, 50)
+	var ds := UiKit.label(tr["desc"], 32)
+	ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UiKit.place(p, ds, 56, 196, 848, 92)
+	var y := 300.0
+	for i in tiers.size():
+		var on: bool = i == t["tier"]
+		var row := UiDraw.make(func(c: Control) -> void:
+			c.draw_style_box(UiKit.box(col.darkened(0.5) if on else Color(0, 0, 0, 0.3), UiKit.GOLD_HI if on else Color(UiKit.GOLD_LO, 0.5), 2, 16), Rect2(Vector2.ZERO, c.size))
+			UiKit.text(c, UiKit.bold, Rect2(10, 0, 70, c.size.y), str(tiers[i][0]), 44, UiKit.GOLD_HI if on else UiKit.DIM)
+			var s := UiKit.effect_text(tiers[i][1])
+			UiKit.text(c, UiKit.body, Rect2(90, 0, c.size.x - 100, c.size.y), s.left(1).to_upper() + s.substr(1), UiKit.fit(s, UiKit.body, 32, c.size.x - 110), UiKit.IVORY if on else UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT))
+		UiKit.place(p, row, 56, y, 848, 80)
+		y += 92
+	var n := members.size(); var s := minf(128, (848.0 - (n - 1) * 14) / n)
+	var fielded := run.board_pieces().map(func(q: Dictionary) -> String: return q["id"])
+	for i in n:
+		var pt := UiPortrait.new()
+		pt.ring = Db.TIER_COLORS[Db.UNITS[members[i]]["cost"]]
+		pt.id = members[i]
+		pt.modulate = Color.WHITE if fielded.has(members[i]) else Color(0.55, 0.5, 0.55)
+		var x := 480 - (n * s + (n - 1) * 14) * 0.5 + i * (s + 14)
+		UiKit.place(p, pt, x, y + 24, s, s)
+		var nm: String = Db.UNITS[members[i]]["name"]
+		var nl := UiKit.label(nm, 26, UiKit.IVORY if fielded.has(members[i]) else UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER)
+		UiKit.place(p, nl, x - 30, y + 28 + s + (34 if n > 4 and i % 2 == 1 else 0), s + 60, 36)
+
+func _show_blessing_detail(id: String) -> void:
+	var b: Dictionary = Db.BLESSINGS[id]
+	var p := _open("blessing_detail", 720, 640, close_modal)
+	UiKit.place(p, UiDraw.make(func(c: Control) -> void: draw_emblem(c, id, c.size * 0.5, 112)), 240, 40, 240, 240)
+	UiKit.place(p, UiKit.label("%s   %s" % [b["name"], b["deva"]], 48, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 30, 296, 660, 80)
+	UiKit.place(p, UiKit.label(b["title"], 32, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 30, 374, 660, 48)
+	var l := UiKit.label(b["desc"], 36, UiKit.IVORY, null, HORIZONTAL_ALIGNMENT_CENTER)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UiKit.place(p, l, 60, 440, 600, 150)
+
+# ---------------------------------------------------------------- unit inspector
+
+func inspect(piece: Dictionary) -> void:
+	if not piece.has("id") or _modal_kind in ["result", "blessing", "over"]: return
+	var id: String = piece["id"]; var star: int = piece.get("star", 1)
+	var d := Db.def(id); var hero := Db.is_hero(id)
+	var own: bool = hero and not piece.get("shop", false) and run.phase == RunState.Phase.PREP and run.pieces.has(piece.get("key", -1))
+	var p := _open("inspect", 1040, 800 if hero else 700, close_modal, 0.35, true)
+	var ab: Dictionary = d["ability"]
+	var pt := UiPortrait.new()
+	pt.ring = Db.TIER_COLORS[d["cost"]] if hero else UiKit.RED
+	pt.stars = star
+	pt.id = id
+	UiKit.place(p, pt, 44, 44, 250, 250)
+	UiKit.place(p, UiKit.label(d["name"], UiKit.fit(d["name"], UiKit.display, 56, 420), UiKit.GOLD_HI, UiKit.display), 322, 36, 430, 76)
+	UiKit.place(p, UiKit.label(d["deva"], 44, UiKit.DIM, UiKit.display), 322, 106, 430, 64)
+	_btn(p, UiButton.make("Close", "", false, 32), 806, 52, 164, 92, close_modal)
+	# traits, or allegiance for foes
+	if hero:
+		for i in 2:
+			var tid: String = d["origin"] if i == 0 else d["cls"]; var tr: Dictionary = Db.TRAITS[tid]
+			UiKit.place(p, UiDraw.make(func(c: Control) -> void:
+				c.draw_circle(Vector2(30, 32), 28, (tr["color"] as Color).darkened(0.35), true, -1, true)
+				c.draw_arc(Vector2(30, 32), 28, 0, TAU, 40, UiKit.GOLD, 2, true)
+				UiIcons.draw(c, UiIcons.TRAIT_ICON[tid], Vector2(30, 32), 18, UiKit.IVORY, (tr["color"] as Color).darkened(0.5))
+				UiKit.text(c, UiKit.body, Rect2(70, 0, 200, 64), tr["name"], 32, UiKit.IVORY, HORIZONTAL_ALIGNMENT_LEFT)), 322 + i * 250, 186, 250, 64)
+	else:
+		UiKit.place(p, UiKit.label("Lord of the asura host" if d.get("boss", false) else "Of the asura host", 32, UiKit.DIM), 322, 186, 600, 64)
+	# stats
+	var m: float = Db.STAR_MULT[star - 1]
+	var hp := roundi(d["hp"] * m); var hp_s := str(hp)
+	if piece.has("max_hp"): hp_s = "%d/%d" % [maxi(0, roundi(piece["hp"])), roundi(piece["max_hp"])]
+	var stats := [["Health", hp_s], ["Attack", str(roundi(d["atk"] * m))], ["Speed", "%.2f" % d["aspd"]], ["Range", str(d["range"])], ["Armor", str(d["armor"])], ["Ward", str(d["ward"])], ["Mana", str(d["mana"])]]
+	var widths := [196.0, 130.0, 126.0, 120.0, 126.0, 120.0, 122.0]; var x := 44.0
+	for i in stats.size():
+		var st: Array = stats[i]
+		UiKit.place(p, UiDraw.make(func(c: Control) -> void:
+			_niche(c, 0.28)
+			UiKit.text(c, UiKit.body, Rect2(0, 6, c.size.x, 36), st[0], 26, UiKit.DIM)
+			UiKit.text(c, UiKit.bold, Rect2(4, 40, c.size.x - 8, 46), st[1], UiKit.fit(st[1], UiKit.bold, 36, c.size.x - 12), UiKit.IVORY)), x, 316, widths[i], 94)
+		x += widths[i] + 2
+	# ability
+	UiKit.place(p, UiKit.label(ab["name"], 40, UiKit.GOLD_HI, UiKit.display), 48, 426, 940, 58)
+	_rich(p, "%s\n%s" % [ab["desc"], ability_numbers(ab, star)], 48, 486, 944, 190, 31)
+	if hero:
+		if own:
+			var v := Db.sell_value(id, star)
+			var b := UiButton.make("Sell for %d" % v, "coin", false, 38)
+			_btn(p, b, 48, 652, 460, 104, func() -> void:
+				close_modal()
+				if run.sell(piece["key"]): sfx.emit("sell"), "")
+		var note := "Three alike rise a star" if star < Db.MAX_STAR else "Highest star"
+		if piece.get("shop", false): note = "Costs %d gold. Tap the card to recruit." % d["cost"]
+		UiKit.place(p, UiKit.label(note, 30, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_RIGHT if own else HORIZONTAL_ALIGNMENT_CENTER), 520 if own else 44, 652, 456 if own else 952, 104)
+
+static func ability_numbers(ab: Dictionary, star: int) -> String:
+	var tri := func(a: Array) -> String:
+		var o: Array[String] = []
+		for i in a.size(): o.append("[color=#ffe2a0][b]%d[/b][/color]" % a[i] if i == star - 1 else "[color=#bfa98f]%d[/color]" % a[i])
+		return " / ".join(o)
+	var out: Array[String] = []
+	if ab["power"][0] > 0: out.append("%s damage %s" % ["Astra" if ab["kind"] == "astra" else "Physical", tri.call(ab["power"])])
+	if ab.has("heal"): out.append("Heals %s" % tri.call(ab["heal"]))
+	if ab.has("shield"): out.append("Shield %s" % tri.call(ab["shield"]))
+	if ab.has("burn"): out.append("Burns for %d over 3 s" % ab["burn"])
+	if ab.has("stun"): out.append("Stuns %s s" % str(ab["stun"]))
+	if ab.has("slow"): out.append("Slows for %s s" % str(ab["slow"]))
+	match ab["shape"]:
+		"volley": out.append("Strikes up to %d foes" % ab["count"])
+		"line": out.append("Reaches %d cells" % ab["length"])
+	return "[color=#f7ead0]" + ".  ".join(out) + ".[/color]"
+
+# ---------------------------------------------------------------- result, blessing, over
+
+func show_result() -> void:
+	var r: Dictionary = run.last_result; var won: bool = r["won"]; var g: Dictionary = r["gold"]
+	var rows := [["Tribute", g["base"]], ["Interest", g["interest"]], ["Streak of %d" % absi(run.streak) if absi(run.streak) > 1 else "Streak", g["streak"]]]
+	if g["blessing"] > 0: rows.append(["Blessing", g["blessing"]])
+	var last_stand: bool = not won and run.round_no >= Db.MAX_ROUND and run.life > 0      # the final round may be fought again
+	var note := "The asura host is broken." if won else "%s  -%d life" % ["Ravana still stands." if last_stand else "The heroes withdraw in light.", r["damage"]]
+	_clear_bosses()
+	var h := 676.0 + rows.size() * 66
+	var p := _open("result", 860, h, Callable(), 0.5)
+	if not won: p.accent = Color("b06a60")
+	UiKit.place(p, UiDraw.icon("lotus" if won else "flame", UiKit.LOTUS, Color("a8446c")), 350, 34, 160, 130)
+	UiKit.place(p, UiKit.label("Victory" if won else "Defeat", 88, UiKit.GOLD_HI if won else Color("f0a898"), UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 160, 780, 116)
+	UiKit.place(p, UiKit.label(note, 34, UiKit.DIM if won else UiKit.RED.lightened(0.2), null, HORIZONTAL_ALIGNMENT_CENTER), 40, 274, 780, 54)
+	var y := 350.0
+	for row: Array in rows:
+		_gold_row(p, y, row[0], row[1], 34, UiKit.IVORY)
+		y += 66
+	UiKit.place(p, UiDraw.make(func(c: Control) -> void: c.draw_line(Vector2.ZERO, Vector2(c.size.x, 0), UiKit.GOLD_LO, 2)), 110, y + 6, 640, 4)
+	_gold_row(p, y + 14, "Gold earned", g["total"], 42, UiKit.GOLD_HI)
+	_btn(p, UiButton.make("Fight again" if last_stand else "Continue", "", true, 48), 180, h - 156, 500, 116, func() -> void: continue_pressed.emit())
+
+func _gold_row(p: Control, y: float, name_: String, v: int, px: int, col: Color) -> void:
+	UiKit.place(p, UiKit.label(name_, px, col), 120, y, 420, 62)
+	UiKit.place(p, UiKit.label("+%d" % v, px + 4, col, UiKit.bold, HORIZONTAL_ALIGNMENT_RIGHT), 540, y, 140, 62)
+	UiKit.place(p, UiDraw.icon("coin"), 694, y + 11, 42, 42)
+
+func show_blessings(ids: Array) -> void:
+	var p := _open("blessing", 1056, 1084, Callable(), 0.7)
+	UiKit.place(p, UiKit.label("Receive a Blessing", 62, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 34, 976, 90)
+	UiKit.place(p, UiKit.label("Choose one. It stays with you to the end of the campaign.", 30, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 40, 120, 976, 48)
+	sfx.emit("blessing")
+	var n := ids.size(); var w := 324.0
+	for i in n:
+		var id: String = ids[i]; var b: Dictionary = Db.BLESSINGS[id]; var col: Color = b["color"]
+		var card := Button.new()
+		card.focus_mode = Control.FOCUS_NONE
+		for s: String in ["normal", "hover", "pressed", "focus"]:
+			card.add_theme_stylebox_override(s, UiKit.box(UiKit.INDIGO.lerp(col, 0.16 if s != "pressed" else 0.32), UiKit.GOLD, 3, 24, 0, 10))
+		UiKit.place(p, card, 528 - (n * w + (n - 1) * 14) * 0.5 + i * (w + 14), 190, w, 790)
+		UiKit.place(card, UiDraw.make(func(c: Control) -> void:
+			c.draw_style_box(UiKit.box(Color.TRANSPARENT, Color(UiKit.GOLD, 0.4), 1, 17), Rect2(10, 10, c.size.x - 20, c.size.y - 20))
+			draw_emblem(c, id, Vector2(c.size.x * 0.5, 166), 122)
+			c.draw_line(Vector2(60, 512), Vector2(c.size.x - 60, 512), Color(UiKit.GOLD, 0.5), 2)
+			UiIcons.draw(c, "diamond", Vector2(c.size.x * 0.5, 512), 9, UiKit.GOLD)), 0, 0, w, 790)
+		UiKit.place(card, UiKit.label(b["name"], UiKit.fit(b["name"], UiKit.display, 46, w - 40), UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 10, 300, w - 20, 64)
+		UiKit.place(card, UiKit.label(b["deva"], 38, col.lightened(0.35), UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 10, 358, w - 20, 58)
+		var tl := UiKit.label(b["title"], 28, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER)
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tl.add_theme_constant_override("line_spacing", -6)
+		UiKit.place(card, tl, 14, 410, w - 28, 98)
+		var dl := UiKit.label(b["desc"], 33, UiKit.IVORY, null, HORIZONTAL_ALIGNMENT_CENTER)
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UiKit.place(card, dl, 24, 530, w - 48, 230)
+		card.pressed.connect(func() -> void:
+			sfx.emit("tap")
+			blessing_chosen.emit(id))
+		card.modulate.a = 0
+		var tw := create_tween().set_ignore_time_scale()
+		tw.tween_interval(0.12 + 0.1 * i)
+		tw.tween_property(card, "modulate:a", 1.0, 0.25)
+
+func show_over(won: bool) -> void:
+	var p := _open("over", 940, 1180, Callable(), 0.75)
+	sfx.emit("victory" if won else "lose")
+	if not won: p.accent = Color("b06a60")
+	UiKit.place(p, UiDraw.make(func(c: Control) -> void:
+		var m := c.size * 0.5
+		for i in 6: c.draw_circle(m, 130 - i * 14, Color(1.0, 0.7, 0.35, 0.06))
+		UiIcons.draw(c, "sun" if won else "flame", m, 104, Color("ffd27a"), Color("b8662a"))), 330, 40, 280, 270)
+	UiKit.place(p, UiKit.label("विजय" if won else "युद्धान्त", 60, UiKit.DIM, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 306, 860, 90)
+	UiKit.place(p, UiKit.label("Dharma Prevails" if won else "The Field Falls Silent", 72, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 30, 390, 880, 104)
+	var tx := UiKit.label("The shores of Lanka are free, and the heroes return home in song." if won else "The heroes withdraw in light. Gather them, and rise again.", 34, UiKit.IVORY, null, HORIZONTAL_ALIGNMENT_CENTER)
+	tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tx.add_theme_constant_override("line_spacing", -8)
+	UiKit.place(p, tx, 90, 490, 760, 124)
+	UiKit.place(p, UiKit.label("Round %d of %d     Level %d     Life %d" % [run.round_no, Db.MAX_ROUND, run.level, run.life], 34, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 40, 612, 860, 54)
+	var team := run.board_pieces()
+	var n := team.size(); var s := minf(124, (848.0 - maxi(0, n - 1) * 12) / maxi(1, n))
+	for i in n:
+		var pt := UiPortrait.new()
+		pt.ring = Db.TIER_COLORS[Db.UNITS[team[i]["id"]]["cost"]]
+		pt.stars = team[i]["star"]
+		pt.id = team[i]["id"]
+		UiKit.place(p, pt, 470 - (n * s + (n - 1) * 12) * 0.5 + i * (s + 12), 690, s, s)
+	_btn(p, UiButton.make("New Campaign", "", true, 46), 190, 866, 560, 118, func() -> void: restart_pressed.emit())
+	_btn(p, UiButton.make("Return to title", "", false, 38), 190, 1006, 560, 112, func() -> void: title_pressed.emit())
+
+func _maybe_act_intro() -> void:
+	var act := Db.act_for_round(run.round_no)
+	if act["name"] == _last_act: return
+	_last_act = act["name"]
+	var num: int = Db.ACTS.values().find(act) + 1
+	var b := UiDraw.make(func(c: Control) -> void:
+		var clear := Color(UiKit.MAROON_LO, 0.0); var solid := Color(UiKit.MAROON_LO, 0.94); var w := c.size.x; var h := c.size.y
+		for seg: Array in [[0.0, 0.18, clear, solid], [0.18, 0.82, solid, solid], [0.82, 1.0, solid, clear]]:
+			c.draw_polygon([Vector2(w * seg[0], 0), Vector2(w * seg[1], 0), Vector2(w * seg[1], h), Vector2(w * seg[0], h)], [seg[2], seg[3], seg[3], seg[2]])
+		for y: float in [6.0, h - 6.0]:
+			c.draw_line(Vector2(w * 0.12, y), Vector2(w * 0.88, y), UiKit.GOLD, 3, true)
+			UiIcons.draw(c, "diamond", Vector2(w * 0.5, y), 12, UiKit.GOLD_HI)
+		UiKit.text(c, UiKit.body, Rect2(0, 24, w, 50), "Act %s" % UiKit.roman(num), 36, UiKit.DIM)
+		UiKit.text(c, UiKit.display, Rect2(0, 70, w, 120), act["deva"], 92, UiKit.GOLD_HI)
+		UiKit.text(c, UiKit.display, Rect2(0, 194, w, 70), act["name"], 50, UiKit.IVORY))
+	_hud.add_child(b)
+	b.size = Vector2(W, 290)
+	b.position = Vector2(0, root.size.y * 0.30)
+	b.modulate.a = 0
+	if _intro: _intro.queue_free()
+	_intro = b
+	_intro_t = 0.0
+
+func _run_intro(rd: float) -> void:
+	_intro_t += minf(rd, 0.05)          # scenery loads in one long frame here: that frame must not swallow the banner
+	_intro.modulate.a = clampf(_intro_t / 0.35, 0, 1) * clampf((2.6 - _intro_t) / 0.5, 0, 1)
+	if _intro_t >= 2.6 or run.phase != RunState.Phase.PREP:
+		_intro.queue_free()
+		_intro = null
+
+# ---------------------------------------------------------------- title
+
+func show_title(has_save: bool) -> void:
+	_build()
+	close_modal()
+	_hud.visible = false
+	_last_act = ""
+	if _title: _title.queue_free()
+	_title = UiTitleArt.new()
+	root.add_child(_title)
+	root.move_child(_title, 1)
+	UiKit.full(_title)
+	var c := _pane(_title)
+	var h := maxf(root.size.y, 1920.0)
+	var y := h * 0.085 + _safe_top
+	var dv := UiKit.label("धर्मक्षेत्र", 172, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER)
+	dv.add_theme_color_override("font_shadow_color", Color(0.1, 0.02, 0.08, 0.7))
+	dv.add_theme_constant_override("shadow_offset_y", 6)
+	UiKit.place(c, dv, 0, y, W, 230)
+	var en := UiKit.label("Dharmakshetra", 84, UiKit.IVORY, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER)
+	en.add_theme_color_override("font_shadow_color", Color(0.1, 0.02, 0.08, 0.7))
+	en.add_theme_constant_override("shadow_offset_y", 4)
+	UiKit.place(c, en, 0, y + 216, W, 110)
+	UiKit.place(c, UiKit.label("Heroes of the epics against the asura hosts", 34, Color("f3cfa0"), null, HORIZONTAL_ALIGNMENT_CENTER), 0, y + 322, W, 54)
+	var by := h * 0.645
+	if has_save:
+		_btn(c, UiButton.make("Continue", "", true, 54), 210, by, 660, 132, func() -> void: load_run_pressed.emit())
+		_btn(c, UiButton.make("New Campaign", "", false, 44), 210, by + 152, 660, 116, _confirm_new)
+	else:
+		_btn(c, UiButton.make("New Campaign", "", true, 54), 210, by + 60, 660, 140, func() -> void: new_run_pressed.emit())
+	_btn(c, UiButton.make("How to play", "", false, 36), 210, by + 288, 320, 106, show_help)
+	_sound_button(c, 550, by + 288, 320, 106)
+	if is_inside_tree():
+		c.modulate.a = 0
+		create_tween().set_ignore_time_scale().tween_property(c, "modulate:a", 1.0, 0.5)
+
+func _confirm_new() -> void:
+	var p := _open("confirm", 860, 560, close_modal)
+	UiKit.place(p, UiKit.label("Begin anew?", 60, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 50, 780, 90)
+	var l := UiKit.label("Your current campaign will be replaced.", 36, UiKit.IVORY, null, HORIZONTAL_ALIGNMENT_CENTER)
+	UiKit.place(p, l, 60, 160, 740, 100)
+	_btn(p, UiButton.make("Begin", "", true, 44), 60, 350, 360, 124, func() -> void:
+		close_modal()
+		new_run_pressed.emit())
+	_btn(p, UiButton.make("Keep playing", "", false, 38), 440, 350, 360, 124, close_modal)
+
+func hide_title() -> void:
+	close_modal()
+	if _title:
+		var t := _title
+		_title = null
+		t.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+		var tw := create_tween().set_ignore_time_scale()
+		tw.tween_property(t, "modulate:a", 0.0, 0.35)
+		tw.tween_callback(t.queue_free)
+	_hud.visible = true
+	_last_act = ""
+	_last_level = run.level
+	_shown_gold = run.gold
+	refresh()
+	_place_panels(false)
+	_update_sell_rect()
+	_maybe_act_intro()
+
+# ---------------------------------------------------------------- toasts
+
+func toast(text: String) -> void:
+	if not _hud or not _hud.visible: return
+	while _toasts.get_child_count() >= 3:
+		var old := _toasts.get_child(0)
+		_toasts.remove_child(old)
+		old.queue_free()
+	var l := UiKit.label(text, 34, UiKit.IVORY, null, HORIZONTAL_ALIGNMENT_CENTER)
+	var sb := UiKit.box(Color(0.13, 0.05, 0.12, 0.92), UiKit.GOLD, 2, 22, 14, 8)
+	sb.content_margin_left = 30
+	sb.content_margin_right = 30
+	l.add_theme_stylebox_override("normal", sb)
+	l.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	l.custom_minimum_size.x = 420
+	_toasts.add_child(l)
+	l.modulate.a = 0
+	var tw := l.create_tween().set_ignore_time_scale()
+	tw.tween_property(l, "modulate:a", 1.0, 0.15)
+	tw.tween_interval(1.9)
+	tw.tween_property(l, "modulate:a", 0.0, 0.35)
+	tw.tween_callback(l.queue_free)
