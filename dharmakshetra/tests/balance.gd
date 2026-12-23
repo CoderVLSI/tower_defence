@@ -66,6 +66,10 @@ func play(seed_: int, random: bool) -> void:
 		if run.phase == RunState.Phase.ASTRA and args["astras"] == "0": run.offered = ["skip"]; run._begin_prep()
 		elif run.phase == RunState.Phase.ASTRA:
 			run.choose_astra(run.offered[rnd.randi_range(0, run.offered.size() - 1)])
+		if run.phase == RunState.Phase.ITEM and args.get("items", "1") == "0": run._begin_prep()
+		elif run.phase == RunState.Phase.ITEM:
+			run.choose_item(run.offered[rnd.randi_range(0, run.offered.size() - 1)])
+			hand_out(run)
 		if run.phase == RunState.Phase.OVER:
 			var win := run.life > 0
 			stats["runs"] += 1
@@ -78,7 +82,18 @@ func play(seed_: int, random: bool) -> void:
 				if t["tier"] >= 0: tally(stats["trait"], "%s%d" % [t["id"], t["tier"] + 1], win)
 			for b: String in run.blessings: tally(stats["bless"], b, win)
 			for b: String in run.astras: tally(stats["astra"], b, win)
+			for b: String in run.held_items(): tally(stats["astra"], b, win)
 	run.free()
+
+
+## Each item to its own bearer if fielded, else to the strongest hero without one.
+func hand_out(run: RunState) -> void:
+	for it: String in run.items.duplicate():
+		var free := run.board_pieces().filter(func(p: Dictionary) -> bool: return p.get("item", "") == "")
+		if free.is_empty(): return
+		var score := func(p: Dictionary) -> int: return (100 if p["id"] == Db.ITEMS[it]["bearer"] else 0) + p["star"] * 10 + Db.UNITS[p["id"]]["cost"] * 3
+		free.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return score.call(a) > score.call(b))
+		run.give_item(it, free[0]["key"])
 
 
 func tally(into: Dictionary, k: Variant, won: bool) -> void:

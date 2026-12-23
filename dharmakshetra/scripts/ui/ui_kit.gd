@@ -125,6 +125,7 @@ static func effect_text(e: Dictionary) -> String:
 			"spell": out.append(signed_pct(v) + " astra power")
 			"mana_start": out.append("start with %d mana" % int(v))
 			"start_shield": out.append("shield worth %d%% health" % roundi(v * 100))
+			"rise": out.append("rises again once per battle with %d%% health" % roundi(v * 100))
 			"stun_on_hit": out.append("%d%% chance to stun on hit" % roundi(v * 100))
 			_: out.append("%s %s" % [k.replace("_", " "), v])
 	return ", ".join(out)

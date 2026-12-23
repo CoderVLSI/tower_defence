@@ -1,5 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s tests/run_tests.gd      (exit code 1 on failure)
+## ... -- 1/3 runs every third test only, so that three processes can share the work.
 
 ## Counts engine and script errors: a test that aborts half-way must fail the run.
 class ErrorCounter extends Logger:
@@ -16,9 +17,13 @@ var current := ""
 func _initialize() -> void:
 	OS.add_logger(errors)
 	await process_frame                         # sound needs a running tree
+	var part := OS.get_cmdline_user_args()[0].split("/") if not OS.get_cmdline_user_args().is_empty() else PackedStringArray(["1", "1"])
+	var at := 0
 	for m in get_method_list():
 		var n: String = m["name"]
 		if n.begins_with("test_"):
+			at += 1
+			if at % int(part[1]) != int(part[0]) % int(part[1]): continue
 			current = n
 			var before := errors.n
 			call(n)
@@ -758,7 +763,13 @@ func test_economy_and_rounds() -> void:
 	ok(r.life < Db.START_LIFE and r.last_result["damage"] == Db.START_LIFE - r.life and r.streak == -1, "loss costs life")
 	ok(r.last_result["gold"]["blessing"] == 2, "lakshmi")
 	r.next_round()
-	ok(r.round_no == 4, "advances after a loss")
+	ok(r.phase == RunState.Phase.ITEM and r.offered.size() == 3 and r.round_no == 3, "treasure after round 3")
+	r.choose_item("nobody")
+	ok(r.phase == RunState.Phase.ITEM, "only from the offer")
+	var prize: String = r.offered[0]
+	r.choose_item(prize)
+	ok(r.items == [prize], "treasure kept")
+	ok(r.round_no == 4 and r.phase == RunState.Phase.PREP, "advances after a loss")
 	while r.round_no < 15:
 		force(r, true)
 		r.next_round()
@@ -768,6 +779,10 @@ func test_economy_and_rounds() -> void:
 		elif r.phase == RunState.Phase.ASTRA:
 			ok(not r.offered.has(r.astras[0]), "never offers an owned astra")
 			r.choose_astra(r.offered[0])
+		elif r.phase == RunState.Phase.ITEM:
+			ok(not r.offered.has(prize), "never offers an owned treasure")
+			r.choose_item(r.offered[0])
+	ok(r.items.size() == 4, "treasures %s" % [r.items])
 	ok(r.astras.size() == 4, "astras %s" % [r.astras])
 	ok(r.blessings.size() == 4, "blessings %s" % [r.blessings])
 	var over: Array = []
@@ -788,6 +803,147 @@ func test_economy_and_rounds() -> void:
 	r.next_round()
 	ok(over == [false] and r.phase == RunState.Phase.OVER, "run lost")
 	r.free()
+
+
+func test_items_in_the_run() -> void:
+	var r := new_run()
+	r.pieces = {}
+	for i in 3: r.pieces[i + 1] = {"key": i + 1, "id": "nakula", "star": 1, "cell": Vector2i(i, 0), "slot": -1, "item": ""}
+	r.items = ["gada", "mani", "khadga"]
+	ok(r.give_item("gada", 1) and r.items == ["mani", "khadga"] and r.carrier("gada")["key"] == 1, "handed out")
+	ok(not r.give_item("gada", 1) and not r.give_item("gandiva", 1) and not r.give_item("gada", 9), "refuses nonsense")
+	ok(r.give_item("mani", 1) and r.pieces[1]["item"] == "mani" and r.items.has("gada"), "one each: the old one returns")
+	ok(r.give_item("mani", 2) and r.pieces[1]["item"] == "" and r.pieces[2]["item"] == "mani", "passes from hero to hero")
+	r.stow_item("mani")
+	ok(r.pieces[2]["item"] == "" and r.items.size() == 3, "stowed")
+	r.give_item("gada", 2)
+	r.give_item("khadga", 3)
+	near(r.foe_vigour(), 2 * Db.ITEM_FOE_HP, "foes grow only with what is carried", 0.001)
+	r._merge("nakula")
+	ok(r.pieces.size() == 1 and r.pieces.values()[0]["item"] != "" and r.held_items().size() == 3, "merging loses nothing")
+	r.pool["nakula"] = 0
+	r.sell(r.pieces.keys()[0])
+	ok(r.pieces.is_empty() and r.items.size() == 3, "selling returns it")
+	r.free()
+
+
+func test_items_are_saved() -> void:
+	var r := new_run()
+	field_one(r)
+	r.items = ["gada", "tunira"]
+	r.give_item("gada", r.pieces.keys()[0])
+	r.save_run()
+	r.items = []
+	ok(r.load_run() and r.items == ["tunira"] and r.pieces.values()[0]["item"] == "gada", "round trip")
+	var text := FileAccess.get_file_as_string(r.save_path)
+	var tries := {"no treasures": [func(d: Dictionary) -> void:
+			d.erase("items")
+			for p: Dictionary in d["pieces"]: p.erase("item"), true],
+		"unknown": [func(d: Dictionary) -> void: d["items"] = ["nuke"], false],
+		"twice": [func(d: Dictionary) -> void: d["items"] = ["gada"], false],
+		"not a list": [func(d: Dictionary) -> void: d["items"] = 4, false],
+		"carried nonsense": [func(d: Dictionary) -> void: d["pieces"][0]["item"] = 3, false]}
+	for what: String in tries:
+		var d: Dictionary = JSON.parse_string(text)
+		tries[what][0].call(d)
+		var f := FileAccess.open(r.save_path, FileAccess.WRITE)
+		f.store_string(JSON.stringify(d))
+		f.close()
+		ok(r.load_run() == tries[what][1], "save: " + what)
+	r.free()
+
+
+func test_items_in_battle() -> void:
+	var with := func(id: String, item: String) -> Dictionary:
+		var h := H(id, 1, 0)
+		h["item"] = item
+		return h
+	var plain := make([H("bhima", 1, 0)], [F("danava", 2, 7)])
+	var keyed := make([with.call("bhima", "keyura")], [F("danava", 2, 7)])
+	near(unit(keyed, "bhima")["max_hp"], unit(plain, "bhima")["max_hp"] * 1.35, "keyura", 2.0)
+	near(unit(keyed, "danava")["max_hp"], unit(plain, "danava")["max_hp"] * (1.0 + Db.ITEM_FOE_HP), "the host answers", 2.0)
+	var angada := make([with.call("angada", "keyura")], [F("danava", 2, 7)])
+	near(unit(angada, "angada")["max_hp"], unit(make([H("angada", 1, 0)], [F("danava", 2, 7)]), "angada")["max_hp"] * 1.525, "its own bearer", 2.0)
+	var two := make([with.call("bhima", "keyura"), H("nakula", 3, 0)], [F("danava", 2, 7)])
+	near(unit(two, "nakula")["max_hp"], unit(make([H("bhima", 1, 0), H("nakula", 3, 0)], [F("danava", 2, 7)]), "nakula")["max_hp"], "the bearer alone")
+	var life := make([with.call("nakula", "sanjivani"), H("bhima", 4, 0)], [F("danava", 2, 7)])
+	var n := unit(life, "nakula")
+	life._fall(n)
+	ok(n["alive"], "sanjivani raises")
+	near(n["hp"], n["max_hp"] * 0.35, "with its share of health", 2.0)
+	life._fall(n)
+	ok(not n["alive"], "only once")
+	for id: String in Db.ITEMS:
+		ok(UiIcons.ITEM_ICON.has(id) and (Db.ITEMS[id]["bearer"] == "" or Db.UNITS.has(Db.ITEMS[id]["bearer"])), "emblem and bearer of " + id)
+		for u: String in Db.UNITS:
+			var s := make([with.call(u, id)], [F("danava", 2, 7), F("pishacha", 3, 7)])
+			while not s.finished: s.step(0.5)
+
+
+func some_team(m: RandomNumberGenerator) -> Array:
+	var cells := range(24)
+	var bag := Db.ITEMS.keys()
+	var out: Array = []
+	for i in m.randi_range(1, TeamCode.MAX_TEAM):
+		var c: int = cells.pop_at(m.randi_range(0, cells.size() - 1))
+		out.append({"id": Db.UNITS.keys()[m.randi_range(0, 13)], "star": m.randi_range(1, 3), "cell": Vector2i(c % 6, c / 6),
+			"item": bag.pop_at(m.randi_range(0, bag.size() - 1)) if m.randf() < 0.4 else ""})
+	return out
+
+
+func test_team_codes() -> void:
+	var m := RandomNumberGenerator.new()
+	m.seed = 5
+	var caught := 0
+	for i in 200:
+		var team := some_team(m)
+		var bl: Array = Db.BLESSINGS.keys().slice(i % 6, i % 6 + i % 5)
+		var code := TeamCode.encode(team, bl, 1 + i % 15)
+		var d := TeamCode.decode(UiDuel.message(code))
+		if d.get("pieces") != team or d.get("blessings") != bl or d.get("round") != 1 + i % 15 or d.get("code") != code: ok(false, "round trip %d" % i)
+		if TeamCode.decode("  " + code.to_lower() + "\n") != d: ok(false, "lower case")
+		var at := m.randi_range(4, code.length() - 1)
+		if code[at] != "-":
+			var wrong := code.substr(0, at) + ("7" if code[at] != "7" else "8") + code.substr(at + 1)
+			caught += int(TeamCode.decode(wrong).is_empty())
+			ok(TeamCode.decode(wrong).is_empty(), "a mistyped letter is noticed")
+		ok(TeamCode.decode(code.left(-3)).is_empty(), "a cut code is noticed")
+	ok(caught > 100, "tried %d typing errors" % caught)
+	for junk: String in ["", "hello", "DK1-", "DK1-00000", "DK1-ILOU0-00000-00000", "DK2-00000-00000-00000"]: ok(TeamCode.decode(junk).is_empty(), "junk '%s'" % junk)
+	ok(TeamCode.encode([], [], 3) == "", "no team, no code")
+
+
+func test_duels() -> void:
+	var m := RandomNumberGenerator.new()
+	m.seed = 9
+	var wins := 0
+	for i in 40:
+		var a := TeamCode.decode(TeamCode.encode(some_team(m), ["shiva"], 9))
+		var b := TeamCode.decode(TeamCode.encode(some_team(m), ["durga", "surya"], 12))
+		var ends: Array = []
+		for again in 2:
+			var r := RunState.new()
+			r.save_path = "user://test_duel.json"
+			var s := r.start_duel(a, b)
+			ok(r.phase == RunState.Phase.BATTLE and s._count(0) == a["pieces"].size() and s._count(1) == b["pieces"].size(), "both teams stand")
+			while not s.finished: s.step(0.25)
+			ends.append([s.winner, s.time, s._vigour(0), s._vigour(1)])
+			r.finish_battle(s)
+			ok(r.phase == RunState.Phase.BATTLE, "never enters a campaign")
+			r.end_duel()
+			r.next_round()
+			ok(r.phase == RunState.Phase.RESULT and not FileAccess.file_exists(r.save_path), "ends without a save")
+			r.free()
+		ok(ends[0] == ends[1], "the same codes, the same battle")
+		wins += int(ends[0][0] == 0)
+	ok(wins > 5 and wins < 35, "either side can win: %d of 40" % wins)
+	var even := TeamCode.decode(TeamCode.encode([{"id": "bhima", "star": 1, "cell": Vector2i(1, 2), "item": "keyura"}], ["durga"], 9))
+	var r2 := RunState.new()
+	var s2 := r2.start_duel(even, even)
+	var u: Array = s2.units.values()
+	near(u[0]["max_hp"], u[1]["max_hp"], "both sides get their own blessings and treasures")
+	ok(u[1]["cell"] == Vector2i(4, 5), "the friend stands opposite")
+	r2.free()
 
 
 func test_xp_and_run_blessings() -> void:
@@ -831,11 +987,11 @@ func test_save_round_trip() -> void:
 			var d := fresh.duplicate(true)
 			d[k] = v
 			if v is Array and v.is_empty() and k in ["blessings", "astras", "pieces"]: continue
-			if v is int and k == "streak": continue
+			if v is int and k == "streak" or v is Array and k == "items": continue
 			bad.append(JSON.stringify(d))
 		var gone := fresh.duplicate(true)
 		gone.erase(k)
-		if k == "astras": continue              # a save from before the astras: checked below
+		if k in ["astras", "items"]: continue              # a save from before the astras: checked below
 		bad.append(JSON.stringify(gone))
 	for k: String in fresh["pieces"][0]:
 		for v: Variant in [null, "x", 99, -5, 1.5, []]:
@@ -879,6 +1035,7 @@ func test_random_monkey() -> void:
 		m.seed = run
 		var r := new_run(run + 1)
 		var bad := ""
+		var won_items := 0
 		for i in 700:
 			if m.randf() < 0.02: r.gold += 30
 			match m.randi_range(0, 11):
@@ -906,11 +1063,19 @@ func test_random_monkey() -> void:
 							r.next_round()
 							if r.phase == RunState.Phase.BLESSING: r.choose_blessing(r.offered[m.randi_range(0, 2)])
 							if r.phase == RunState.Phase.ASTRA: r.choose_astra(r.offered[m.randi_range(0, 2)])
+							if r.phase == RunState.Phase.ITEM: r.choose_item(r.offered[m.randi_range(0, 2)])
+							if r.phase == RunState.Phase.PREP and not r.pieces.is_empty():
+								for it: String in r.held_items():
+									if m.randf() < 0.6: r.give_item(it, r.pieces.keys()[m.randi_range(0, r.pieces.size() - 1)])
+							won_items = r.held_items().size()
 							rounds += 1
 					elif m.randf() < 0.1 and r.phase == RunState.Phase.PREP:
 						r.save_run()
 						if not r.load_run(): bad = "reload"
 			var e := invariants(r)
+			var held := r.held_items(); var once := {}
+			for it: String in held: once[it] = true
+			if once.size() != held.size() or held.size() != won_items: e = "treasures lost or doubled %s" % [held]
 			if e != "": bad = "%s at step %d" % [e, i]
 			if bad != "" or r.phase == RunState.Phase.OVER: break
 		ok(bad == "", "monkey %d: %s" % [run, bad])
@@ -937,6 +1102,10 @@ func test_every_voice_line_exists() -> void:
 	for a: String in Db.ASTRAS:
 		ids.append("astra_" + a)
 		ok(ResourceLoader.exists("res://assets/audio/astra_%s.ogg" % a) and UiIcons.ASTRA_ICON.has(a), "sound and emblem of " + a)
+	for s: String in Story.SCENES:
+		for i in Story.SCENES[s].size():
+			ids.append("story_%s_%d" % [s, i + 1])
+			for a: Array in Story.SCENES[s][i]["cast"]: ok(Db.UNITS.has(a[0]) or Db.ENEMIES.has(a[0]), "actor " + a[0])
 	for u: String in Db.UNITS: ids.append_array(["cast_" + u, "pick_" + u])
 	for e: String in Db.ENEMIES:
 		if Db.ENEMIES[e].get("boss", false): ids.append_array(["cast_" + e, "pick_" + e, "boss_" + e])

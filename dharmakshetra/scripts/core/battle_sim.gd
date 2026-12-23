@@ -51,44 +51,68 @@ var _now := 0                     # tick counter
 var _occ := PackedInt32Array()    # cell index -> uid holding or reserving it (0 = free)
 var _pending: Array = []          # projectiles in flight
 var _next_uid := 1
-var _revives := 0
+var _revives := [0, 0]            # by team
+var _duel := false                # two teams of heroes: the clock favours neither
 
 
 # ---------------------------------------------------------------- setup
 
-func setup(heroes: Array, foes: Array, blessings: Array, seed_: int, astras_: Array = [], act := 1) -> void:
+## With foe_blessings (an Array) the foes are another player's heroes, strengthened by their own traits, items and blessings.
+func setup(heroes: Array, foes: Array, blessings: Array, seed_: int, astras_: Array = [], act := 1, foe_blessings: Variant = null) -> void:
 	units.clear(); _events.clear(); _pending.clear()
 	_rng.seed = seed_
 	_acc = 0.0; _now = 0; time = 0.0; _next_uid = 1
 	finished = false; winner = 1
 	_occ.resize(COLS * ROWS); _occ.fill(0)
-	var ids: Array = []
-	for h: Dictionary in heroes: ids.append(h["id"])
-	var team_fx := {}
-	for b: String in blessings:
-		if Db.BLESSINGS.has(b): _add_fx(team_fx, Db.BLESSINGS[b]["effect"])
-	_revives = int(team_fx.get("revive", 0))
-	var trait_fx := {}            # trait -> effect of its active tier
-	var counts := Db.trait_counts(ids)
-	for t: String in counts:
-		var tier := Db.trait_tier(t, counts[t])
-		if tier < 0: continue
-		var fx: Dictionary = Db.TRAITS[t]["tiers"][tier][1]
-		if Db.TRAITS[t]["all"]: _add_fx(team_fx, fx)
-		else: trait_fx[t] = fx
+	_duel = foe_blessings is Array
+	_revives = [0, 0]
+	var team_fx := _team_fx(heroes, blessings)
 	astras = astras_.filter(func(a: String) -> bool: return Db.ASTRAS.has(a))
 	spent = {}
 	_falling = {}
 	_astra_at = _ticks(ASTRA_GATHER)
 	_sky = {"uid": 0, "team": 0, "star": act, "spell": 1.0 + team_fx.get("spell", 0.0), "alive": false, "lifesteal": 0.0, "dealt": 0, "healed": 0}
+	_spawn_heroes(heroes, 0, team_fx)
+	if _duel: _spawn_heroes(foes, 1, _team_fx(foes, foe_blessings))
+	else:
+		var carried := heroes.filter(func(h: Dictionary) -> bool: return h.get("item", "") != "").size()
+		for f: Dictionary in foes:
+			_spawn(f["id"], 1, f["star"], f["cell"], f.get("key", -1), {"hp": astras.size() * Db.ASTRA_FOE_HP + carried * Db.ITEM_FOE_HP})
+	if _count(0) == 0 or _count(1) == 0: _check_end()
+
+
+## Blessings and those traits that strengthen the whole team.
+static func _team_fx(heroes: Array, blessings: Array) -> Dictionary:
+	var out := {}
+	for b: String in blessings:
+		if Db.BLESSINGS.has(b): _add_fx(out, Db.BLESSINGS[b]["effect"])
+	var tiers := _trait_fx(heroes)
+	for t: String in tiers:
+		if Db.TRAITS[t]["all"]: _add_fx(out, tiers[t])
+	return out
+
+
+## trait -> effect of its active tier
+static func _trait_fx(heroes: Array) -> Dictionary:
+	var out := {}
+	var counts := Db.trait_counts(heroes.map(func(h: Dictionary) -> String: return h["id"]))
+	for t: String in counts:
+		var tier := Db.trait_tier(t, counts[t])
+		if tier >= 0: out[t] = Db.TRAITS[t]["tiers"][tier][1]
+	return out
+
+
+func _spawn_heroes(heroes: Array, team: int, team_fx: Dictionary) -> void:
+	_revives[team] = int(team_fx.get("revive", 0))
+	var tiers := _trait_fx(heroes)
 	for h: Dictionary in heroes:
 		var fx := team_fx.duplicate()
 		for t: String in [Db.UNITS[h["id"]]["origin"], Db.UNITS[h["id"]]["cls"]]:
-			if trait_fx.has(t): _add_fx(fx, trait_fx[t])
-		_spawn(h["id"], 0, h["star"], h["cell"], h.get("key", -1), fx)
-	for f: Dictionary in foes:
-		_spawn(f["id"], 1, f["star"], f["cell"], f.get("key", -1), {"hp": astras.size() * Db.ASTRA_FOE_HP})
-	if _count(0) == 0 or _count(1) == 0: _check_end()
+			if tiers.has(t) and not Db.TRAITS[t]["all"]: _add_fx(fx, tiers[t])
+		var item: String = h.get("item", "")
+		_add_fx(fx, Db.item_effect(item, h["id"]))
+		var uid := _spawn(h["id"], team, h["star"], h["cell"], h.get("key", -1), fx)
+		if uid > 0: units[uid]["item"] = item
 
 
 static func _add_fx(into: Dictionary, fx: Dictionary) -> void:
@@ -121,7 +145,7 @@ func _spawn(id: String, team: int, star: int, cell: Vector2i, key: int, fx: Dict
 		"shot": "astra" if d.get("cls", "") == "astradhari" or id == "mayavi" else "phys",
 		"act": "", "act_end": 0, "act_target": 0, "act_cells": [], "act_to": cell, "from": cell,
 		"ready": 0, "think": 0, "stun_until": 0, "slow_until": 0, "burns": [],
-		"dealt": 0, "healed": 0, "taken": 0,
+		"dealt": 0, "healed": 0, "taken": 0, "item": "", "rise": float(fx.get("rise", 0.0)),
 	}
 	_occ[_idx(cell)] = uid
 	var sh: float = fx.get("start_shield", 0.0)
@@ -160,7 +184,19 @@ func _check_end() -> void:
 	if h > 0 and f > 0 and time < TIME_LIMIT - 0.0001: return
 	finished = true
 	winner = 0 if f == 0 and h > 0 else 1
+	if _duel and h > 0 and f > 0: winner = 0 if _vigour(0) >= _vigour(1) else 1
 	_events.append({"t": "end", "winner": winner})
+
+
+## Health left, as a share of the whole team's.
+func _vigour(team: int) -> float:
+	var hp := 0.0
+	var full := 1.0
+	for u: Dictionary in units.values():
+		if u["team"] != team: continue
+		hp += u["hp"]
+		full += u["max_hp"]
+	return hp / full
 
 
 func _count(team: int) -> int:
@@ -579,9 +615,13 @@ func _damage(src: Dictionary, tgt: Dictionary, raw: float, kind: String, crit: b
 
 
 func _fall(u: Dictionary) -> void:
-	if u["team"] == 0 and _revives > 0:
-		_revives -= 1
-		u["hp"] = maxi(1, roundi(u["max_hp"] * REVIVE_HP))
+	var back: float = u["rise"]
+	u["rise"] = 0.0
+	if back <= 0.0 and _revives[u["team"]] > 0:
+		_revives[u["team"]] -= 1
+		back = REVIVE_HP
+	if back > 0.0:
+		u["hp"] = maxi(1, roundi(u["max_hp"] * back))
 		u["burns"] = []
 		u["stun_until"] = 0
 		u["slow_until"] = 0

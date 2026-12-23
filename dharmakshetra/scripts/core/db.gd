@@ -136,6 +136,33 @@ const ASTRAS := {
 		"aim": "heroes", "kind": "astra", "power": [0, 0, 0], "guard": 0.22, "bane": {"nagasura": [450, 850, 1500]}},
 }
 
+## Treasures of the epics, each carried by one hero and only by one at a time. Chosen 1 of 3 after ITEM_ROUNDS.
+## effect: same keys as traits, for the bearer only; `rise`: returns once per battle with that share of health.
+## bearer: the hero it belongs to in the epics. In those hands every effect is BEARER_BONUS times as strong.
+const ITEM_ROUNDS := [3, 6, 9, 12]
+const ITEM_FOE_HP := 0.06        # added health of the asura host for each item carried into battle
+const BEARER_BONUS := 1.5
+const ITEMS := {
+	"kavacha": {"name": "Kavacha Kundala", "deva": "कवच कुण्डल", "title": "Karna's golden armour", "desc": "The armour and earrings Karna was born with.", "color": Color("f2b63a"), "bearer": "karna", "effect": {"start_shield": 0.35, "armor": 25}},
+	"gandiva": {"name": "Gandiva", "deva": "गाण्डीव", "title": "Arjuna's bow", "desc": "The celestial bow whose string sounds like thunder.", "color": Color("4d9ae8"), "bearer": "arjuna", "effect": {"aspd": 0.30, "atk": 0.12}},
+	"gada": {"name": "Vrishaparva's Mace", "deva": "गदा", "title": "Bhima's mace", "desc": "A mace as strong as a hundred thousand, given to Bhima.", "color": Color("d08040"), "bearer": "bhima", "effect": {"atk": 0.25, "stun_on_hit": 0.12}},
+	"mani": {"name": "Shiromani", "deva": "शिरोमणि", "title": "Ashwatthama's gem", "desc": "The jewel from his brow, which keeps away harm.", "color": Color("e8506a"), "bearer": "ashwatthama", "effect": {"hp": 0.20, "ward": 35}},
+	"tunira": {"name": "Akshaya Tunira", "deva": "अक्षय तूणीर", "title": "The endless quiver", "desc": "However many arrows fly, it is never empty.", "color": Color("6fc0b0"), "bearer": "", "effect": {"mana_start": 40, "aspd": 0.15}},
+	"khadga": {"name": "Khadga", "deva": "खड्ग", "title": "Nakula's sword", "desc": "The keen blade of a peerless swordsman.", "color": Color("a8c4d8"), "bearer": "nakula", "effect": {"crit": 0.25, "lifesteal": 0.15}},
+	"kamandalu": {"name": "Kamandalu", "deva": "कमण्डलु", "title": "Agastya's water pot", "desc": "A sage's vessel that once held a whole river.", "color": Color("5ab0e0"), "bearer": "agastya", "effect": {"spell": 0.35, "mana_start": 15}},
+	"keyura": {"name": "Keyura", "deva": "केयूर", "title": "Angada's armlet", "desc": "The golden armlet of the prince of Kishkindha.", "color": Color("e89a3a"), "bearer": "angada", "effect": {"hp": 0.35}},
+	"taladhvaja": {"name": "Taladhvaja", "deva": "तालध्वज", "title": "Bhishma's banner", "desc": "The palm-tree banner that never bowed in war.", "color": Color("7fb85a"), "bearer": "bhishma", "effect": {"armor": 30, "ward": 30, "lifesteal": 0.08}},
+	"sanjivani": {"name": "Sanjivani", "deva": "सञ्जीवनी", "title": "Herb of life", "desc": "The healing herb whose mountain Jambavan knew.", "color": Color("66d08a"), "bearer": "jambavan", "effect": {"rise": 0.35}},
+}
+
+## The effects of an item in the hands of a hero.
+static func item_effect(item: String, hero: String) -> Dictionary:
+	if not ITEMS.has(item): return {}
+	var fx: Dictionary = (ITEMS[item]["effect"] as Dictionary).duplicate()
+	if ITEMS[item]["bearer"] == hero:
+		for k: String in fx: fx[k] *= BEARER_BONUS
+	return fx
+
 ## Waves: list of [enemy id, star, col, row]. Rows 4 (front) .. 7 (back). Intro text shows before the round.
 const ACTS := {1: {"name": "Dandaka Forest", "deva": "दण्डक वन"}, 6: {"name": "The Field of Kurus", "deva": "कुरुक्षेत्र"}, 11: {"name": "Shores of Lanka", "deva": "लङ्का"}}
 const WAVES := {

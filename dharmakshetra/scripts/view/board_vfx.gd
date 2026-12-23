@@ -94,7 +94,7 @@ func setup(cam: Camera3D) -> void:
 	var font: Font = null
 	if ResourceLoader.exists("res://assets/fonts/Mukta-Bold.ttf"): font = load("res://assets/fonts/Mukta-Bold.ttf")
 	for i in LABEL_MAX:
-		var n := Num.new(); var l := Label3D.new()
+		var n := Num.new(); var l := Label3D.new(); l.layers = UnitView.INFO_LAYER
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED; l.no_depth_test = true; l.shaded = false; l.double_sided = false
 		l.font_size = 60; l.outline_size = 18; l.pixel_size = 0.0055; l.render_priority = 20; l.outline_render_priority = 19
 		l.outline_modulate = Color(0.08, 0.03, 0.05, 0.9); l.visible = false; l.fixed_size = false

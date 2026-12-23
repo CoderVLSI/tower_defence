@@ -6,6 +6,7 @@ signal battle_done(sim: BattleSim)
 signal piece_tapped(piece: Dictionary)
 signal piece_drag(piece: Dictionary, active: bool)
 signal sell_dropped(key: int)
+signal power(id: String)          # the camera closes in on a hero or lord using their special power
 signal sfx(name: String)      # battle_start, victory and lose are left to main.gd, which plays them itself
 
 const GRID_SHADER := preload("res://scripts/view/shaders/grid.gdshader")
@@ -18,6 +19,10 @@ const DRAG_START := 18.0            # px of travel before a press becomes a drag
 const INTRO := 0.75
 const INTRO_BOSS := 1.35
 const OUTRO := 1.5
+const SPOT_HOLD := 1.15             # close-up of a special power (seconds)
+const SPOT_OUT := 0.35              # then time gathers speed again
+const SPOT_PACE := 0.30             # speed of the battle meanwhile
+const SPOT_REST := 4.0              # quiet between two close-ups
 const NO_CELL := Vector2i(-1, -1)
 
 ## Per act: scenery, sky for metal reflections (top, horizon, ground), fog, key light, fill light, ambient. Light and fog follow tools/env_shot.gd.
@@ -33,6 +38,7 @@ const LOOKS := [
 var speed := 1.0
 var sell_rect := Rect2()
 var ui_blocker := Callable()
+var close_ups := true
 
 var camera: Camera3D
 var vfx: BoardVfx
@@ -62,6 +68,15 @@ var _view := Vector3.ZERO           # where the camera is now, on its way to _vi
 var _view_to := Vector3.ZERO
 var _field_dist := 0.0              # distance at which the whole field fits in battle
 var _follow_beat := 0.0
+var _spot: UnitView                 # whose power is being shown
+var _spot_t := -1.0
+var _spot_side := 1.0
+var _spot_wait := 0.0
+var _spot_seen := {}                # uids shown in this battle
+var _spot_from := Transform3D.IDENTITY
+var _cast: Array[UnitView] = []     # actors of the story scene on stage
+var _scene: Array = []              # its camera path; empty while no story is told
+var _scene_t := 0.0
 var _benched: Array = []            # views hidden while a battle runs
 var battle_top := UI_TOP            # screen kept free for the interface during a battle, set by the UI
 var battle_bottom := 160.0
@@ -265,7 +280,107 @@ func _tick_camera(dt: float) -> void:
 	_shake = maxf(_shake - dt * 2.2, 0.0)
 	var s := _shake * _shake * 0.16
 	var off := _cam_basis.x * (sin(_time * 47.0) * s) + _cam_basis.y * (sin(_time * 39.0 + 1.3) * s)
-	camera.position = _view - _cam_basis.z * _push + off
+	camera.transform = Transform3D(_cam_basis, _view - _cam_basis.z * _push + off)
+	if not _scene.is_empty():
+		_scene_t += dt
+		var k := smoothstep(0.0, 1.0, minf(_scene_t / 7.0, 1.0))
+		camera.position = (_scene[0] as Vector3).lerp(_scene[2], k)
+		camera.look_at((_scene[1] as Vector3).lerp(_scene[3], k))
+	elif _spot_t >= 0.0: _tick_spot(dt)
+
+## How far time is slowed for the close-up, 0..1.
+func _spot_amount() -> float:
+	if _spot_t < 0.0: return 0.0
+	return 1.0 - smoothstep(SPOT_HOLD, SPOT_HOLD + SPOT_OUT, _spot_t)
+
+## The picture cuts to the caster's face and creeps closer, then cuts back to the field.
+func _tick_spot(dt: float) -> void:
+	_spot_t += dt
+	var lost := _sim == null or _dusk_to > 0.0 or not is_instance_valid(_spot) or _spot.falling
+	if lost or _spot_t > SPOT_HOLD + SPOT_OUT:
+		_spot_t = -1.0; _spot = null; _spot_wait = SPOT_REST
+		camera.cull_mask |= UnitView.INFO_LAYER
+		return
+	if _spot_t > SPOT_HOLD:
+		camera.cull_mask |= UnitView.INFO_LAYER
+		return
+	camera.cull_mask &= ~UnitView.INFO_LAYER
+	camera.transform = _spot_pose(_spot, _spot_side, 1.0 - 0.14 * _spot_t / SPOT_HOLD)
+
+## Three quarters from the front; `side` is -1 or 1. A little below the middle of the picture, above the banner.
+func _spot_pose(v: UnitView, side: float, k: float) -> Transform3D:
+	var tall := v.height
+	var b := Basis(Vector3.UP, v.yaw + side * 0.62) * Basis(Vector3.RIGHT, deg_to_rad(-14.0))
+	return Transform3D(b, v.position + Vector3(0, tall * 0.50, 0) + b.z * (tall * 2.5 + 1.0) * k)
+
+## The side from which fewer others stand in the way.
+func _clear_side(v: UnitView) -> float:
+	var best := 1.0; var most := -1.0
+	for side: float in [1.0, -1.0]:
+		var eye := _spot_pose(v, side, 1.0).origin; var room := 9.0
+		for o: UnitView in _by_uid.values():
+			if o == v or o.dead: continue
+			var q := o.position + Vector3(0, o.height * 0.5, 0)
+			room = minf(room, Geometry3D.get_closest_point_to_segment(q, eye, v.position + Vector3(0, v.height * 0.5, 0)).distance_to(q))
+		if room > most: most = room; best = side
+	return best
+
+func _try_spot(v: UnitView) -> void:
+	if not close_ups or _spot_t >= 0.0 or _spot_wait > 0.0 or _spot_seen.has(v.uid): return
+	if not (v.boss or int(v.def.get("cost", 0)) >= 3 or v.star >= 3 and not v.foe): return
+	if _dusk_to > 0.0: return                      # a divine astra is falling: the whole field must be seen
+	_spot_seen[v.uid] = true
+	_spot = v; _spot_t = 0.0; _spot_side = _clear_side(v)
+	power.emit(v.id)
+
+# ------------------------------------------------------------------ story
+
+## Puts the actors of one story shot on the empty stage. See Story for the format.
+func story_shot(s: Dictionary) -> void:
+	_clear_cast()
+	for v in _all: v.visible = false
+	for a: Array in s["cast"]:
+		var v := UnitView.new(); add_child(v)
+		v.setup(a[0], 1, not Db.is_hero(a[0]))
+		v.place(Vector3(a[1], 0, a[2]))
+		v.yaw = deg_to_rad(a[3])
+		v.as_actor(a[4])
+		_cast.append(v)
+	# the horizon is in view here: a haze instead of the dark ground half of the sky
+	_env.background_mode = Environment.BG_SKY
+	_sky.ground_horizon_color = _sky.sky_horizon_color
+	_sky.ground_bottom_color = _sky.sky_horizon_color.lerp(_env.fog_light_color, 0.6)
+	var cam: Array = s["cam"]
+	_scene = [_fit_shot(cam[0], cam[1]) + (cam[0] - cam[1]).normalized() * 0.5, cam[1], _fit_shot(cam[2], cam[3]), cam[3]]; _scene_t = 0.0
+
+## Steps back from the wished place until every actor, down to the knees, stands in the open part of the picture.
+func _fit_shot(from: Vector3, look: Vector3) -> Vector3:
+	var back := (from - look).normalized()
+	var size := get_viewport().get_visible_rect().size
+	for i in 60:
+		camera.position = from; camera.look_at(look)
+		var fits := true
+		for v in _cast:
+			for y: float in [v.height * 0.25, v.height * 1.05]:
+				for x: float in [-0.42, 0.42]:
+					var p := camera.unproject_position(v.position + camera.basis.x * x * v.height * 0.6 + Vector3(0, y, 0))
+					if p.x < 0.0 or p.x > size.x or p.y < 190.0 or p.y > size.y - 480.0: fits = false
+		if fits: break
+		from += back * 0.2
+	return from
+
+func end_story() -> void:
+	_clear_cast()
+	var c: Array = LOOKS[_act]["sky"]
+	_env.background_mode = Environment.BG_COLOR
+	_sky.ground_horizon_color = (c[1] as Color).lerp(c[2], 0.5); _sky.ground_bottom_color = c[2]
+	_scene = []
+	for v in _all: v.visible = true
+	_view = _cam_pos; _view_to = _cam_pos
+
+func _clear_cast() -> void:
+	for v in _cast: v.queue_free()
+	_cast.clear()
 
 # ------------------------------------------------------------------ roster
 
@@ -424,9 +539,10 @@ func _stop_battle() -> void:
 	_show_bench(true)
 	_sim = null; _outro = -1.0; _wait = 0.0; _dusk_to = 0.0
 	_by_uid.clear(); _later.clear()
+	_spot = null; _spot_t = -1.0; _spot_wait = 0.0; camera.cull_mask |= UnitView.INFO_LAYER; _spot_seen.clear()
 
 func _process(delta: float) -> void:
-	var dt := minf(delta, 0.1); var sdt := dt * speed
+	var dt := minf(delta, 0.1); var pace := lerpf(speed, SPOT_PACE, _spot_amount()); var sdt := dt * pace
 	_time += dt
 	if _run and _sim == null and _shown_round >= 0 and not _merge_fx.is_empty():
 		for k: int in _merge_fx: _play_merge(k)
@@ -434,7 +550,9 @@ func _process(delta: float) -> void:
 	if _sim: _tick_battle(dt, sdt)
 	var fighting := _sim != null
 	var udt := sdt if fighting else dt
-	var rate := speed if fighting else 1.0
+	var rate := pace if fighting else 1.0
+	_spot_wait = maxf(_spot_wait - dt, 0.0)
+	for v in _cast: v.tick(dt, 1.0)
 	for v in _all:
 		if v.falling and not v.dead:
 			var before := v.fall_started()
@@ -723,7 +841,8 @@ func _on_cast(ev: Dictionary) -> void:
 	if v.boss or not v.foe: sfx.emit("vo_cast_" + v.id)
 	v.play("cast", (dur + (0.4 if ev["shape"] == "leap" else 0.0)) / 0.55)     # the clip peaks a little past its middle; v.cast_glow(true, v.color)
 	vfx.ground(BoardVfx.CIRCLE, v.position, 0.62 * maxf(v.base_scale, 1.0), dur + 0.25, c, 1.1, 0.0, v)
-	if v.boss or int(v.def.get("cost", 0)) >= 4: vfx.shout(v, v.def["ability"]["name"], v.color)
+	_try_spot(v)
+	if _spot != v and (v.boss or int(v.def.get("cost", 0)) >= 4): vfx.shout(v, v.def["ability"]["name"], v.color)
 	if ev["shape"] == "aoe":           # show where it will fall
 		for cell: Vector2i in _middle(ev["cells"]): vfx.ground(BoardVfx.CIRCLE, cell_to_world(cell), _radius(v), dur + 0.1, c, 0.6)
 	_later.append([dur, ev])

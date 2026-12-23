@@ -53,24 +53,34 @@ func _go() -> void:
 	hud._show_blessing_detail("saraswati"); await shot("blessing_detail")
 	hud.show_astras(); await shot("astras")
 	hud.close_modal(); hud.open_menu(); await shot("menu"); hud.close_modal()
-	var sim: RefCounted = run.start_battle()
-	hud.begin_battle(sim); board.play_battle(sim); await shot("battle", 2.5)
-	while sim.time < 5.4: await process_frame
-	await shot("battle_ready", 0.1)
-	if sim.invoke("varunastra"): hud.announce("varunastra")
-	for i in 4: await process_frame
-	print("banner ", hud._banner, " alpha ", hud._banner.modulate.a if hud._banner else -1.0)
-	await shot("battle_invoke", 0.35)
-	while not sim.finished: sim.step(0.25)
-	run.finish_battle(sim); hud.show_result(); await shot("result")
-	run.last_result = {"won": not run.last_result.won, "damage": 17, "gold": {"base": 5, "interest": 3, "streak": 2, "blessing": 2, "total": 12}}
-	hud.show_result(); await shot("result_other")
+	if only.is_empty() or Array(only).any(func(n: String) -> bool: return n.begins_with("battle") or n.begins_with("result")): await _battle()
 	hud.show_blessings(["saraswati", "durga", "vishnu"]); await shot("blessing", 1.0)
 	hud.show_blessings(["ganesha", "shiva", "kartikeya"]); await shot("blessing2", 1.0)
 	hud.show_blessings(["lakshmi", "surya", "vayu"]); await shot("blessing3", 1.0)
 	hud.show_astra_choice(["brahmastra", "pashupatastra", "narayanastra"]); await shot("astra", 1.0)
 	hud.show_astra_choice(["varunastra", "vayavyastra", "sammohanastra"]); await shot("astra2", 1.0)
 	hud.show_astra_choice(["prajnastra", "garudastra"]); await shot("astra3", 1.0)
+	run.phase = 0; run.items = ["gandiva", "sanjivani"]; run.pieces[102]["item"] = "gada"; run.pieces[106]["item"] = "kavacha"; run.changed.emit()
+	hud.show_item_choice(["kavacha", "gandiva", "gada"]); await shot("item", 1.0)
+	hud.show_item_choice(["mani", "tunira", "khadga"]); await shot("item2", 1.0)
+	hud.show_item_choice(["kamandalu", "keyura", "taladhvaja"]); await shot("item3", 1.0)
+	hud.close_modal(); hud.show_carriers("gandiva"); await shot("carriers", 1.0)
+	hud.show_items(); await shot("items", 1.0)
+	hud.inspect(run.pieces[102]); await shot("inspect_item", 1.0)
+	hud.close_modal(); board.set_act(10); await shot("prep_items", 1.5)
 	hud.show_over(true); await shot("over_won")
 	hud.show_over(false); await shot("over_lost")
 	quit()
+
+func _battle() -> void:
+	var sim: RefCounted = run.start_battle()
+	hud.begin_battle(sim); board.play_battle(sim); await shot("battle", 2.5)
+	while sim.time < 5.4: await process_frame
+	await shot("battle_ready", 0.1)
+	if sim.invoke("varunastra"): hud.announce("varunastra")
+	for i in 4: await process_frame
+	await shot("battle_invoke", 0.35)
+	while not sim.finished: sim.step(0.25)
+	run.finish_battle(sim); hud.show_result(); await shot("result")
+	run.last_result = {"won": not run.last_result.won, "damage": 17, "gold": {"base": 5, "interest": 3, "streak": 2, "blessing": 2, "total": 12}}
+	hud.show_result(); await shot("result_other")

@@ -9,10 +9,11 @@ signal phase_changed(phase: int)
 signal merged(piece: Dictionary)
 signal blessing_offered(ids: Array)
 signal astra_offered(ids: Array)
+signal item_offered(ids: Array)
 signal message(text: String)
 signal run_over(won: bool)
 
-enum Phase { PREP, BATTLE, RESULT, BLESSING, OVER, ASTRA }
+enum Phase { PREP, BATTLE, RESULT, BLESSING, OVER, ASTRA, ITEM }
 
 const SAVE_VERSION := 1
 const NO_CELL := Vector2i(-1, -1)
@@ -31,6 +32,8 @@ var shop: Array = []
 var shop_locked := false
 var blessings: Array = []
 var astras: Array = []                    # divine astras held, in the order they were given
+var items: Array = []                     # items in the satchel; those carried stand in piece["item"]
+var duel := false                         # a battle against a friend's team, outside any campaign
 var pieces: Dictionary = {}
 var streak := 0
 var last_result: Dictionary = {}
@@ -55,6 +58,8 @@ func new_run(seed_: int = 0) -> void:
 	shop_locked = false
 	blessings = []
 	astras = []
+	items = []
+	duel = false
 	offered = []
 	pieces = {}
 	last_result = {}
@@ -90,7 +95,7 @@ func buy(slot: int) -> bool:
 	var key := _next_key
 	_next_key += 1
 	# With a full bench the new copy only exists for the instant before it merges (slot BENCH_SLOTS).
-	pieces[key] = {"key": key, "id": id, "star": 1, "cell": NO_CELL, "slot": free if free >= 0 else Db.BENCH_SLOTS}
+	pieces[key] = {"key": key, "id": id, "star": 1, "cell": NO_CELL, "slot": free if free >= 0 else Db.BENCH_SLOTS, "item": ""}
 	var made := _merge(id)
 	shop_changed.emit()
 	roster_changed.emit()
@@ -104,6 +109,7 @@ func sell(key: int) -> bool:
 	var p: Dictionary = pieces[key]
 	gold += Db.sell_value(p["id"], p["star"])
 	pool[p["id"]] += _copies(p["star"])
+	if p.get("item", "") != "": items.append(p["item"])
 	pieces.erase(key)
 	roster_changed.emit()
 	changed.emit()
@@ -219,8 +225,11 @@ func _merge(id: String) -> Array:
 				if ab != bb: return ab
 				return a["slot"] < b["slot"] if a["slot"] != b["slot"] else a["key"] < b["key"])
 			var keep: Dictionary = trio[0]
-			pieces.erase(trio[1]["key"])
-			pieces.erase(trio[2]["key"])
+			for other: Dictionary in [trio[1], trio[2]]:
+				var it: String = other.get("item", "")
+				if it != "" and keep.get("item", "") == "": keep["item"] = it
+				elif it != "": items.append(it)
+				pieces.erase(other["key"])
 			keep["star"] = star + 1
 			made.append(keep)
 			trio = _same(id, star)
@@ -249,6 +258,49 @@ func move_piece(key: int, to_cell: Vector2i, to_slot: int) -> bool:
 	roster_changed.emit()
 	changed.emit()
 	return true
+
+
+## Hands an item from the satchel, or from whoever carries it, to a hero. What that hero carried goes to the satchel.
+func give_item(item: String, key: int) -> bool:
+	if phase != Phase.PREP or not pieces.has(key) or not held_items().has(item): return false
+	if pieces[key].get("item", "") == item: return false
+	_lay_down(item)
+	items.erase(item)
+	var old: String = pieces[key].get("item", "")
+	if old != "": items.append(old)
+	pieces[key]["item"] = item
+	changed.emit()
+	return true
+
+
+func stow_item(item: String) -> void:
+	if phase != Phase.PREP: return
+	_lay_down(item)
+	changed.emit()
+
+
+func _lay_down(item: String) -> void:
+	for p: Dictionary in pieces.values():
+		if p.get("item", "") == item:
+			p["item"] = ""
+			items.append(item)
+
+
+## Every item of this run, carried ones first.
+func held_items() -> Array:
+	return pieces.values().map(func(p: Dictionary) -> String: return p.get("item", "")).filter(func(i: String) -> bool: return i != "") + items
+
+
+func carrier(item: String) -> Dictionary:
+	for p: Dictionary in pieces.values():
+		if p.get("item", "") == item: return p
+	return {}
+
+
+## Added health of the asura host, as a share.
+func foe_vigour() -> float:
+	var n := board_pieces().filter(func(p: Dictionary) -> bool: return p.get("item", "") != "").size()
+	return astras.size() * Db.ASTRA_FOE_HP + n * Db.ITEM_FOE_HP
 
 
 func team_size() -> int:
@@ -289,7 +341,7 @@ func start_battle() -> BattleSim:
 		_deny("Place a hero on the field first")
 		return null
 	heroes = heroes.map(func(p: Dictionary) -> Dictionary:
-		return {"id": p["id"], "star": p["star"], "cell": p["cell"], "key": p["key"]})
+		return {"id": p["id"], "star": p["star"], "cell": p["cell"], "key": p["key"], "item": p.get("item", "")})
 	var foes: Array = Db.WAVES[round_no].map(func(w: Array) -> Dictionary:
 		return {"id": w[0], "star": w[1], "cell": Vector2i(w[2], w[3]), "key": -1})
 	var sim := BattleSim.new()
@@ -298,8 +350,34 @@ func start_battle() -> BattleSim:
 	return sim
 
 
+## Sets this run aside for one battle against a friend's team (both as read by TeamCode). The same two codes always
+## give the same battle. Never saved: the campaign on disk stays as it was.
+func start_duel(mine: Dictionary, theirs: Dictionary) -> BattleSim:
+	duel = true
+	round_no = 6                          # fought on the field of Kurus
+	blessings = mine["blessings"].duplicate()
+	astras = []
+	items = []
+	shop = ["", "", "", "", ""]
+	pieces = {}
+	for p: Dictionary in mine["pieces"]:
+		var k := pieces.size() + 1
+		pieces[k] = {"key": k, "id": p["id"], "star": p["star"], "cell": p["cell"], "slot": -1, "item": p["item"]}
+	var foes: Array = theirs["pieces"].map(func(p: Dictionary) -> Dictionary:
+		var c: Vector2i = p["cell"]
+		return {"id": p["id"], "star": p["star"], "cell": Vector2i(Db.BOARD_COLS - 1 - c.x, Db.BOARD_ROWS - 1 - c.y), "key": -1, "item": p["item"]})
+	var sim := BattleSim.new()
+	sim.setup(pieces.values(), foes, blessings, ("%s>%s" % [mine["code"], theirs["code"]]).hash(), [], 2, theirs["blessings"])
+	_set_phase(Phase.BATTLE)
+	return sim
+
+
+func end_duel() -> void:
+	if duel and phase == Phase.BATTLE: _set_phase(Phase.RESULT)
+
+
 func finish_battle(sim: BattleSim) -> void:
-	if phase != Phase.BATTLE: return
+	if phase != Phase.BATTLE or duel: return
 	var won := sim.winner == 0
 	var damage := 0
 	if won: streak = streak + 1 if streak > 0 else 1
@@ -323,7 +401,7 @@ static func streak_gold(s: int) -> int:
 
 
 func next_round() -> void:
-	if phase != Phase.RESULT: return
+	if phase != Phase.RESULT or duel: return
 	var won: bool = last_result["won"]
 	if life <= 0 or (won and round_no >= Db.MAX_ROUND):
 		if FileAccess.file_exists(save_path): DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
@@ -342,6 +420,12 @@ func next_round() -> void:
 			_set_phase(Phase.ASTRA)
 			astra_offered.emit(offered.duplicate())
 			return
+	if Db.ITEM_ROUNDS.has(round_no):
+		offered = _three_of(Db.ITEMS.keys(), held_items())
+		if not offered.is_empty():
+			_set_phase(Phase.ITEM)
+			item_offered.emit(offered.duplicate())
+			return
 	_begin_prep()
 
 
@@ -359,6 +443,13 @@ func _three_of(ids: Array, owned: Array) -> Array:
 func choose_astra(id: String) -> void:
 	if phase != Phase.ASTRA or not offered.has(id): return
 	astras.append(id)
+	offered = []
+	_begin_prep()
+
+
+func choose_item(id: String) -> void:
+	if phase != Phase.ITEM or not offered.has(id): return
+	items.append(id)
 	offered = []
 	_begin_prep()
 
@@ -408,14 +499,14 @@ func save_run() -> void:
 	if phase != Phase.PREP: return
 	var list: Array = []
 	for p: Dictionary in pieces.values():
-		list.append({"key": p["key"], "id": p["id"], "star": p["star"], "col": p["cell"].x, "row": p["cell"].y, "slot": p["slot"]})
+		list.append({"key": p["key"], "id": p["id"], "star": p["star"], "col": p["cell"].x, "row": p["cell"].y, "slot": p["slot"], "item": p.get("item", "")})
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f == null:
 		_deny("The run could not be saved")
 		return
 	# 64-bit rng numbers are stored as text: JSON numbers are doubles.
 	f.store_string(JSON.stringify({"version": SAVE_VERSION, "round": round_no, "gold": gold, "life": life, "level": level,
-		"xp": xp, "shop": shop, "locked": shop_locked, "blessings": blessings, "astras": astras, "pieces": list, "streak": streak,
+		"xp": xp, "shop": shop, "locked": shop_locked, "blessings": blessings, "astras": astras, "items": items, "pieces": list, "streak": streak,
 		"free_rerolls": free_rerolls, "rng_seed": str(_rng.seed), "rng_state": str(_rng.state)}))
 	f.close()
 
@@ -438,6 +529,8 @@ func load_run() -> bool:
 	shop_locked = s["locked"]
 	blessings = s["blessings"]
 	astras = s["astras"]
+	items = s["items"]
+	duel = false
 	pieces = s["pieces"]
 	pool = s["pool"]
 	_next_key = s["next_key"]
@@ -492,6 +585,13 @@ func _read_save() -> Dictionary:
 	for a: Variant in held:
 		if not a is String or not Db.ASTRAS.has(a) or (held as Array).count(a) > 1: return {}
 	out["astras"] = held
+	var bag: Variant = d.get("items", [])
+	if not bag is Array: return {}
+	var known := {}
+	for i: Variant in bag:
+		if not i is String or not Db.ITEMS.has(i) or known.has(i): return {}
+		known[i] = true
+	out["items"] = bag
 	if not d.get("pieces") is Array: return {}
 	var ps := {}
 	var places := {}
@@ -511,7 +611,10 @@ func _read_save() -> Dictionary:
 		places[place] = true
 		if slot < 0: on_board += 1
 		left[r["id"]] -= _copies(star)
-		ps[key] = {"key": key, "id": r["id"], "star": star, "cell": Vector2i(col, row), "slot": slot}
+		var item: Variant = r.get("item", "")
+		if not item is String or (item != "" and (not Db.ITEMS.has(item) or known.has(item))): return {}
+		known[item] = true
+		ps[key] = {"key": key, "id": r["id"], "star": star, "cell": Vector2i(col, row), "slot": slot, "item": item}
 		top = maxi(top, key)
 	if on_board > mini(out["level"] + bonus, Db.BOARD_COLS * Db.PLAYER_ROWS): return {}
 	for id: String in left:

@@ -16,6 +16,7 @@ const LIGHT_EDGE := Color(1.0, 0.78, 0.35)
 const ASH_EDGE := Color(1.0, 0.28, 0.08)
 
 static var _ring_mats: Dictionary = {}
+const INFO_LAYER := 2            # bars and numbers: hidden from the camera during a close-up
 static var _bar_mesh: QuadMesh
 static var _ring_mesh: PlaneMesh
 static var _stun_mat: ShaderMaterial
@@ -68,6 +69,7 @@ var _tint_on := false
 var _dissolving := false
 var _lift := 0.0
 var lifted := false
+var _actor_clip := ""
 
 func setup(id_: String, star_: int, foe_: bool) -> void:
 	id = id_; star = star_; foe = foe_
@@ -118,7 +120,7 @@ func _make_bar() -> void:
 	bar_mat.set_shader_parameter("team", Color("f0402c") if foe else Color("4fd45c"))
 	bar_mat.set_shader_parameter("stars", float(star))
 	bar_mat.set_shader_parameter("ticks", clampf(roundf(float(def["hp"]) * Db.STAR_MULT[star - 1] / 250.0), 2.0, 10.0))
-	_bar = MeshInstance3D.new(); _bar.mesh = _bar_mesh; _bar.material_override = bar_mat
+	_bar = MeshInstance3D.new(); _bar.layers = INFO_LAYER; _bar.mesh = _bar_mesh; _bar.material_override = bar_mat
 	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bar.extra_cull_margin = 2.0
 	_bar.position.y = height + 0.12
@@ -127,6 +129,12 @@ func _make_bar() -> void:
 
 func show_bars(on: bool) -> void:
 	bar_mat.set_shader_parameter("bars", 1.0 if on else 0.0)
+
+## Stands in a story scene: no ring, no bar, one clip over and over.
+func as_actor(clip: String) -> void:
+	_ring.visible = false; _bar.visible = false
+	_actor_clip = clip
+	play(clip)
 
 func set_vitals(hp: float, max_hp: float, shield: float, mana: float, max_mana: float) -> void:
 	var f := clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
@@ -245,7 +253,7 @@ func tick(dt: float, clip_speed: float) -> void:
 	if _ap: _ap.speed_scale = clip_speed * (0.0 if _stun_t > 0.0 and _clip == "attack" else (0.65 if _slow_t > 0.0 else 1.0))
 	if _clip_left >= 0.0:
 		_clip_left -= dt
-		if _clip_left < 0.0 and not falling: play("walk" if not walk_done else "idle")
+		if _clip_left < 0.0 and not falling: play(_actor_clip if _actor_clip != "" else ("walk" if not walk_done else "idle"))
 	# movement
 	if _move_dur > 0.0:
 		_move_t += dt

@@ -18,7 +18,7 @@ Clips exactly: idle, walk, attack, cast, victory, defeat (reference `art/units/n
 `ModelLoader.load_model(path)` (may return null: fall back to a coloured capsule). View scales by Db `scale` for enemies.
 
 ## Sim: `scripts/core/battle_sim.gd` (`class_name BattleSim extends RefCounted`), deterministic, no nodes
-- `func setup(heroes: Array, foes: Array, blessings: Array, seed_: int, astras: Array = [], act := 1) -> void`; heroes/foes = `[{id:String, star:int, cell:Vector2i, key:int}]` (`key` is passed through; -1 for foes)
+- `func setup(heroes: Array, foes: Array, blessings: Array, seed_: int, astras: Array = [], act := 1, foe_blessings: Variant = null) -> void`; heroes/foes = `[{id:String, star:int, cell:Vector2i, key:int, item?:String}]` (`key` is passed through; -1 for foes). With `foe_blessings` (an Array) the foes are a friend's heroes with their own traits, items and blessings, and when time runs out the team with the larger share of health wins
 - `var units: Dictionary` uid:int -> `{uid,key,id,team(0 hero,1 foe),star,cell,hp,max_hp,shield,mana,max_mana,alive,target}`
 - `func step(dt: float) -> Array` advances (internally fixed 0.05 s ticks) and returns the events since the last call, in order
 - `var finished: bool`, `var winner: int` (0/1), `var time: float`; hard stop 40 s: foes win
@@ -30,12 +30,12 @@ Clips exactly: idle, walk, attack, cast, victory, defeat (reference `art/units/n
 - Divine astras (`Db.ASTRAS`): `invoke(id)->bool` between two steps, `can_invoke(id)`, `astra_charge()` 0..1, `astras`, `spent`. Each once per battle, the first after `ASTRA_GATHER` s, then `ASTRA_REST` s apart. Every astra held gives foes `Db.ASTRA_FOE_HP` more health
 
 ## Run: `scripts/core/run_state.gd` (`class_name RunState extends Node`)
-Signals: `changed` (anything the HUD shows), `shop_changed`, `roster_changed` (board/bench), `phase_changed(phase:int)`, `merged(piece:Dictionary)`, `blessing_offered(ids:Array)`, `astra_offered(ids:Array)`, `message(text:String)`, `run_over(won:bool)`
-`enum Phase {PREP, BATTLE, RESULT, BLESSING, OVER, ASTRA}`
+Signals: `changed` (anything the HUD shows), `shop_changed`, `roster_changed` (board/bench), `phase_changed(phase:int)`, `merged(piece:Dictionary)`, `blessing_offered(ids:Array)`, `astra_offered(ids:Array)`, `message(text:String)`, `item_offered(ids:Array)`, `run_over(won:bool)`
+`enum Phase {PREP, BATTLE, RESULT, BLESSING, OVER, ASTRA, ITEM}`
 Vars: `phase, round_no, gold, life, level, xp, shop:Array` (id or ""), `shop_locked:bool`, `blessings:Array`, `astras:Array`, `pieces:Dictionary` key:int -> `{key,id,star,cell:Vector2i}` or bench `{key,id,star,slot:int}` (board pieces have slot=-1; bench pieces cell=Vector2i(-1,-1)), `streak:int`, `last_result:Dictionary {won,damage,gold:{base,interest,streak,blessing,total}}`
 Funcs: `new_run(seed_:int=0)`, `buy(slot:int)->bool` (first free bench slot; auto-merges 3 of a kind), `sell(key)->bool`, `reroll()->bool`, `buy_xp()->bool`, `toggle_lock()`,
 `move_piece(key, to_cell:Vector2i, to_slot:int)->bool` (one of them valid, the other (-1,-1)/-1; swaps when occupied; enforces rows 0..3 and team size), `team_size()->int`, `board_pieces()->Array`, `active_traits()->Array [{id,count,tier,next}]` sorted active first,
-`start_battle()->BattleSim` (PREP only, needs 1+ board piece; else null), `finish_battle(sim)` (-> RESULT), `next_round()` (RESULT -> BLESSING, ASTRA or PREP), `choose_blessing(id)`, `choose_astra(id)` (-> PREP), `save_run()/load_run()->bool/has_save()->bool` (user://run.json, PREP only)
+`start_battle()->BattleSim` (PREP only, needs 1+ board piece; else null), `finish_battle(sim)` (-> RESULT), `next_round()` (RESULT -> BLESSING, ASTRA or PREP), `choose_blessing(id)`, `choose_astra(id)`, `choose_item(id)` (-> PREP), `give_item(item, key)`, `stow_item(item)`, `held_items()`, `start_duel(mine, theirs)`/`end_duel()` (never saved), `save_run()/load_run()->bool/has_save()->bool` (user://run.json, PREP only)
 
 ## View: `scripts/view/` (3D)
 `BoardView extends Node3D` (`board_view.gd`): `func bind(run: RunState)`, `func play_battle(sim: BattleSim)` (drives sim.step each frame; emits `battle_done(sim)` after ~1.5 s of victory/defeat), `var speed: float` (1/2), `signal battle_done(sim)`, `signal piece_tapped(piece: Dictionary)`, `signal piece_drag(piece: Dictionary, active: bool)`, `func set_act(round_no:int)`, `signal sell_dropped(key:int)`; `var sell_rect: Rect2` (screen-space rect where dropping a dragged piece sells it, set by UI), `func screen_blocked(pos: Vector2)->bool` via `var ui_blocker: Callable`.
@@ -57,3 +57,9 @@ sfx: tap buy sell reroll level_up merge drag drop deny battle_start swing hit_bl
 ## Checks
 `tools/sheet.sh OUT.png a.glb ...` contact sheet in about 1 s: LOOK at it. Never `bob eval --render` a script with clips() without `--frames 1` (it path-traces every frame).
 Each single command should finish in under a minute. Put scratch output outside the project. The machine has 4 cores and several agents share it.
+
+## Treasures, stories, friend battles, close-ups (1.4)
+- `Db.ITEMS`: offered 1 of 3 after `ITEM_ROUNDS`; one per hero (`piece["item"]`), the rest in `run.items`. In the hands of its `bearer` every effect is `BEARER_BONUS` times as strong. Each one carried into battle adds `ITEM_FOE_HP` to the asuras' health.
+- `Story.SCENES` (`story.gd`): shots with Hindi and English text, cast and camera path; `main._tell(scene)` plays them before acts 1, 2, 3 and after the victory, never when a save is opened or in autoplay. Voice files `story_<scene>_<n>`. Deities are named in narration only, never shown.
+- `TeamCode` (`team_code.gd`): `encode(pieces, blessings, round)` -> "DK1-...", `decode(text)` finds a code inside a pasted message, {} if none holds. Codes store places in `Db.UNITS`, `Db.ITEMS` and `Db.BLESSINGS`: ONLY EVER APPEND to those tables, or raise the "DK1" version. The same two codes always give the same battle, as long as both players have the same game version.
+- `BoardView.power(id)`: the camera cuts to a hero (cost 3 and up, or three stars) or a lord on their first special power of a battle; `close_ups` turns it off (menu, saved in the settings).

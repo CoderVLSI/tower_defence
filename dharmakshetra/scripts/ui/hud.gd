@@ -7,6 +7,9 @@ signal continue_pressed
 signal blessing_chosen(id: String)
 signal astra_chosen(id: String)
 signal astra_invoked(id: String)          # a divine astra tapped in battle
+signal item_chosen(id: String)
+signal duel_pressed(mine: Dictionary, rival: Dictionary)
+signal close_ups_toggled(on: bool)
 signal restart_pressed
 signal speed_toggled(speed: float)
 signal sfx(name: String)
@@ -26,6 +29,8 @@ var run: RunState
 var board: Node3D
 var muted := false: set = _set_muted
 var voice := "hi"
+var close_ups := true
+var story: UiStory                        # the scene being told, if any
 
 var root: Control
 var _top: UiPanel
@@ -70,6 +75,8 @@ var _b_lock: UiButton
 var _b_start: UiButton
 var _b_speed: UiButton
 var _b_astras: UiButton
+var _b_items: UiButton
+var _power: UiDraw
 var _astra_row: Control                    # one button per astra held, during battle
 var _astra_was: Dictionary = {}            # id -> ready last frame
 var _banner: UiDraw
@@ -157,6 +164,8 @@ func _build_bottom() -> void:
 	_b_start = _btn(c, UiButton.make("Begin Battle", "", true, 46), 592, 434, 472, 110, func() -> void: start_pressed.emit(), "")
 	_b_astras = _btn(c, UiButton.make("", "volley"), 592, 434, 112, 110, show_astras)
 	_b_astras.visible = false
+	_b_items = _btn(c, UiButton.make("", "gem"), 716, 434, 112, 110, show_items)
+	_b_items.visible = false
 	_sell = UiKit.place(_bot, UiDraw.make(_draw_sell), 20, 40, W - 40, BOT_H - 60)
 	_sell.visible = false
 
@@ -179,14 +188,15 @@ func bind(run_: RunState, board_: Node3D) -> void:
 	run.phase_changed.connect(_on_phase)
 	run.blessing_offered.connect(show_blessings)
 	run.astra_offered.connect(show_astra_choice)
+	run.item_offered.connect(show_item_choice)
 	run.message.connect(toast)
-	run.run_over.connect(show_over)
 	run.merged.connect(func(p: Dictionary) -> void:
 		toast("%s ascends to %d stars" % [Db.def(p["id"])["name"], p["star"]]))
 	if board:
 		board.set("ui_blocker", blocks)
 		board.connect("piece_tapped", inspect)
 		board.connect("piece_drag", _on_drag)
+		board.connect("power", show_power)
 		board.connect("sell_dropped", _on_sell_dropped)
 	_layout()
 
@@ -243,7 +253,7 @@ func _place_panels(animate: bool) -> void:
 ## True where the interface covers the board (screen position in viewport coordinates).
 func blocks(pos: Vector2) -> bool:
 	if _title and _title.visible: return true
-	if _modal: return true
+	if _modal or story: return true
 	if not _hud.visible: return false
 	if pos.y < TOP_H + _safe_top: return true
 	if _bot.get_global_rect().has_point(pos) or _bar.get_global_rect().has_point(pos): return true
@@ -256,13 +266,22 @@ func refresh() -> void:
 	var act := Db.act_for_round(run.round_no)
 	var num: int = Db.ACTS.values().find(act) + 1
 	_act_name.text = act["name"]
-	_act_name.add_theme_font_size_override("font_size", UiKit.fit(act["name"], UiKit.display, 38, 384))
-	_act_deva.text = "Act %s   %s" % [UiKit.roman(num), act["deva"]]
+	if run.duel: _act_name.text = "Friend battle"
+	_act_name.add_theme_font_size_override("font_size", UiKit.fit(_act_name.text, UiKit.display, 38, 384))
+	_act_deva.text = act["deva"] if run.duel else "Act %s   %s" % [UiKit.roman(num), act["deva"]]
+	_track.visible = not run.duel
+	_life.visible = not run.duel
 	_refresh_blessings()
 	_refresh_chips()
 	_b_astras.visible = not run.astras.is_empty()
 	_b_astras.sub = "x%d" % run.astras.size()
-	_b_start.position.x = 716 if _b_astras.visible else 592
+	var bag := run.held_items()
+	_b_items.visible = not bag.is_empty()
+	_b_items.sub = "x%d" % bag.size()
+	_b_items.active = not run.items.is_empty()          # something lies unused
+	_b_items.position.x = 716 if _b_astras.visible else 592
+	_b_start.position.x = 592 + 124 * (int(_b_astras.visible) + int(_b_items.visible))
+	_b_start.caption = "Battle" if _b_astras.visible and _b_items.visible else "Begin Battle"
 	_b_start.size.x = 1064 - _b_start.position.x
 	for i in _cards.size():
 		var id: String = run.shop[i] if i < run.shop.size() else ""
@@ -305,15 +324,16 @@ func _refresh_blessings() -> void:
 		_bless_row.add_child(b)
 
 static func draw_emblem(ci: CanvasItem, id: String, c: Vector2, r: float) -> void:
-	var astra := Db.ASTRAS.has(id)
-	var col: Color = (Db.ASTRAS if astra else Db.BLESSINGS)[id]["color"]
+	var table: Dictionary = Db.ASTRAS if Db.ASTRAS.has(id) else (Db.ITEMS if Db.ITEMS.has(id) else Db.BLESSINGS)
+	var icons: Dictionary = UiIcons.ASTRA_ICON if Db.ASTRAS.has(id) else (UiIcons.ITEM_ICON if Db.ITEMS.has(id) else UiIcons.BLESSING_ICON)
+	var col: Color = table[id]["color"]
 	ci.draw_circle(c, r, Color("1c1030").lerp(col, 0.22), true, -1, true)
 	ci.draw_circle(c, r * 0.8, Color(col, 0.14), true, -1, true)
 	ci.draw_arc(c, r, 0, TAU, 64, UiKit.GOLD, maxf(2.0, r * 0.045), true)
 	if r > 60:
 		ci.draw_arc(c, r * 0.88, 0, TAU, 64, Color(UiKit.GOLD, 0.5), 1.5, true)
 		for i in 24: ci.draw_circle(c + Vector2.from_angle(TAU * i / 24) * r * 0.94, r * 0.018, UiKit.GOLD_HI, true, -1, true)
-	UiIcons.draw(ci, (UiIcons.ASTRA_ICON if astra else UiIcons.BLESSING_ICON)[id], c, r * 0.60, col.lightened(0.28), col.darkened(0.42))
+	UiIcons.draw(ci, icons[id], c, r * 0.60, col.lightened(0.28), col.darkened(0.42))
 
 func _refresh_chips() -> void:
 	var list := run.active_traits()
@@ -429,7 +449,7 @@ func _draw_timer(c: Control) -> void:
 				if u["team"] == 0: h += 1
 				else: f += 1
 	UiKit.text(c, UiKit.display, Rect2(210, 0, 240, 100), "Heroes %d" % h, 38, UiKit.GOLD_HI)
-	UiKit.text(c, UiKit.display, Rect2(450, 0, 240, 100), "Asuras %d" % f, 38, Color("e89a8a"))
+	UiKit.text(c, UiKit.display, Rect2(450, 0, 240, 100), ("Rivals %d" if run.duel else "Asuras %d") % f, 38, Color("e89a8a"))
 
 func _draw_sell(c: Control) -> void:
 	var r := Rect2(Vector2.ZERO, c.size)
@@ -524,7 +544,7 @@ func begin_battle(sim: BattleSim) -> void:
 	_clear_bosses()
 	var y := TOP_H + _safe_top + 10
 	for u: Dictionary in sim.units.values():
-		if u["team"] == 1 and Db.ENEMIES[u["id"]].get("boss", false):
+		if u["team"] == 1 and Db.def(u["id"]).get("boss", false):
 			var b := UiDraw.make(_draw_boss.bind(u))
 			UiKit.place(_boss, b, 90, y, W - 180, 76)
 			_bosses.append(b)
@@ -665,6 +685,9 @@ func close_modal() -> void:
 
 ## Android back. Returns false when nothing handled it (the title is showing without a dialog).
 func handle_back() -> bool:
+	if story:
+		story.skipped.emit()
+		return true
 	if _modal:
 		if _modal_close.is_valid(): _modal_close.call()
 		return true
@@ -674,14 +697,21 @@ func handle_back() -> bool:
 
 func open_menu() -> void:
 	if run == null or _modal: return
-	var p := _open("menu", 760, 852, close_modal)
+	var p := _open("menu", 760, 984, close_modal)
 	get_tree().paused = run.phase == RunState.Phase.BATTLE
 	UiKit.place(p, UiKit.label("Paused" if get_tree().paused else "Menu", 60, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 40, 680, 90)
 	_btn(p, UiButton.make("Resume", "", true, 44), 90, 156, 580, 112, close_modal)
 	_sound_button(p, 90, 288, 580, 112)
 	_voice_button(p, 90, 420, 580, 112)
-	_btn(p, UiButton.make("How to play", "", false, 38), 90, 552, 580, 112, show_help)
-	_btn(p, UiButton.make("Leave to title", "", false, 38), 90, 684, 580, 112, func() -> void:
+	var cu := UiButton.make("", "", false, 38)
+	var upd := func() -> void: cu.caption = "Power close-ups %s" % ("on" if close_ups else "off")
+	upd.call()
+	_btn(p, cu, 90, 552, 580, 112, func() -> void:
+		close_ups = not close_ups
+		close_ups_toggled.emit(close_ups)
+		upd.call())
+	_btn(p, UiButton.make("How to play", "", false, 38), 90, 684, 580, 112, show_help)
+	_btn(p, UiButton.make("Leave to title", "", false, 38), 90, 816, 580, 112, func() -> void:
 		close_modal()
 		title_pressed.emit())
 
@@ -707,7 +737,7 @@ func _voice_button(p: Control, x: float, y: float, w: float, h: float) -> void:
 func _set_muted(v: bool) -> void: muted = v
 
 func show_help() -> void:
-	var p := _open("help", 960, 1302, close_modal)
+	var p := _open("help", 960, 1424, close_modal)
 	UiKit.place(p, UiKit.label("How to play", 60, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 36, 880, 90)
 	var rows := [["coin", "Tap a hero in the shop to recruit. Hold to read more."],
 		["heroes", "Drag heroes from the bench onto your half of the field. Your level sets how many may fight."],
@@ -716,6 +746,7 @@ func show_help() -> void:
 		["bow", "Battle runs by itself. Place sturdy warriors in front and archers behind."],
 		["lotus", "After some rounds a blessing is offered. Choose one of three."],
 		["blaze", "Other rounds grant a divine astra. Tap it in battle to invoke it, once in each battle."],
+		["gem", "Treasures of the epics make one hero stronger, most of all their own bearer. Tap the gem to hand them out."],
 		["flame", "Defeat costs life. Hold the flame through fifteen rounds."]]
 	for i in rows.size():
 		var y := 146.0 + i * 122
@@ -724,7 +755,7 @@ func show_help() -> void:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.add_theme_constant_override("line_spacing", -6)
 		UiKit.place(p, l, 156, y, 748, 112)
-	_btn(p, UiButton.make("Understood", "", true, 42), 280, 1146, 400, 112, close_modal)
+	_btn(p, UiButton.make("Understood", "", true, 42), 280, 1268, 400, 112, close_modal)
 
 func _rich(p: Control, bb: String, x: float, y: float, w: float, h: float, px := 30, center := false) -> RichTextLabel:
 	var r := RichTextLabel.new()
@@ -790,7 +821,7 @@ func _show_blessing_detail(id: String) -> void:
 # ---------------------------------------------------------------- unit inspector
 
 func inspect(piece: Dictionary) -> void:
-	if not piece.has("id") or _modal_kind in ["result", "blessing", "astra", "over"]: return
+	if not piece.has("id") or _modal_kind in ["result", "blessing", "astra", "item", "over"]: return
 	var id: String = piece["id"]; var star: int = piece.get("star", 1)
 	var d := Db.def(id); var hero := Db.is_hero(id)
 	var own: bool = hero and not piece.get("shop", false) and run.phase == RunState.Phase.PREP and run.pieces.has(piece.get("key", -1))
@@ -817,7 +848,7 @@ func inspect(piece: Dictionary) -> void:
 		UiKit.place(p, UiKit.label("Lord of the asura host" if d.get("boss", false) else "Of the asura host", 32, UiKit.DIM), 322, 186, 600, 64)
 	# stats
 	var m: float = Db.STAR_MULT[star - 1]
-	var hp := roundi(d["hp"] * m * (1.0 if hero else 1.0 + run.astras.size() * Db.ASTRA_FOE_HP)); var hp_s := str(hp)
+	var hp := roundi(d["hp"] * m * (1.0 if hero else 1.0 + run.foe_vigour())); var hp_s := str(hp)
 	if piece.has("max_hp"): hp_s = "%d/%d" % [maxi(0, roundi(piece["hp"])), roundi(piece["max_hp"])]
 	var stats := [["Health", hp_s], ["Attack", str(roundi(d["atk"] * m))], ["Speed", "%.2f" % d["aspd"]], ["Range", str(d["range"])], ["Armor", str(d["armor"])], ["Ward", str(d["ward"])], ["Mana", str(d["mana"])]]
 	var widths := [196.0, 130.0, 126.0, 120.0, 126.0, 120.0, 122.0]; var x := 44.0
@@ -838,7 +869,13 @@ func inspect(piece: Dictionary) -> void:
 			_btn(p, b, 48, 652, 460, 104, func() -> void:
 				close_modal()
 				if run.sell(piece["key"]): sfx.emit("sell"), "")
+		var has: String = run.pieces[piece["key"]].get("item", "") if own else str(piece.get("item", ""))
+		if own and not run.held_items().is_empty():
+			var ib := UiButton.make(Db.ITEMS[has]["name"] if has != "" else "Give a treasure", UiIcons.ITEM_ICON.get(has, "gem"), false, 36)
+			_btn(p, ib, 528, 652, 460, 104, func() -> void: show_items(piece["key"]))
+			return
 		var note := "Three alike rise a star" if star < Db.MAX_STAR else "Highest star"
+		if not own and has != "": note = "Carries %s" % Db.ITEMS[has]["name"]
 		if piece.get("shop", false): note = "Costs %d gold. Tap the card to recruit." % d["cost"]
 		UiKit.place(p, UiKit.label(note, 30, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_RIGHT if own else HORIZONTAL_ALIGNMENT_CENTER), 520 if own else 44, 652, 456 if own else 952, 104)
 
@@ -926,16 +963,158 @@ func show_astras() -> void:
 func show_astra_choice(ids: Array) -> void:
 	_show_choice("astra", ids, Db.ASTRAS, "Receive a Divine Astra", "Choose one. Tap it in battle to invoke it, once in each battle.", astra_chosen)
 
+func show_item_choice(ids: Array) -> void:
+	_show_choice("item", ids, Db.ITEMS, "Receive a Treasure", "Choose one. A single hero will carry it.", item_chosen)
+
+## Every treasure of this run. With a hero's key, tapping one hands it to that hero; otherwise it asks who shall carry it.
+func show_items(key := -1) -> void:
+	var ids := run.held_items(); var n := ids.size(); var row := 196.0
+	var p := _open("items", 980, 400 + n * row, close_modal)
+	var who: String = Db.UNITS[run.pieces[key]["id"]]["name"] if run.pieces.has(key) else ""
+	UiKit.place(p, UiKit.label("Treasures", 60, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 30, 900, 84)
+	UiKit.place(p, UiKit.label("Tap one to give it to %s." % who if who != "" else "Tap one to choose who carries it.", 30, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 40, 110, 900, 44)
+	for i in n:
+		var id: String = ids[i]; var it: Dictionary = Db.ITEMS[id]
+		var by := run.carrier(id)
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		for s: String in ["normal", "hover", "pressed", "focus"]: b.add_theme_stylebox_override(s, UiKit.box(UiKit.INDIGO.lerp(it["color"], 0.12 if s != "pressed" else 0.3), UiKit.GOLD_LO, 2, 20))
+		_place_btn(p, b, 34, 170 + i * row, 912, row - 14, func() -> void:
+			if key < 0: show_carriers(id)
+			else:
+				run.give_item(id, key)
+				sfx.emit("blessing")
+				inspect(run.pieces[key]))
+		UiKit.place(b, UiDraw.make(func(c: Control) -> void: draw_emblem(c, id, c.size * 0.5, 62)), 14, 20, 142, 142)
+		UiKit.place(b, UiKit.label("%s   %s" % [it["name"], it["deva"]], 36, UiKit.GOLD_HI, UiKit.display), 174, 8, 600, 54)
+		_item_lines(b, id, 174, 60, 590, by.get("id", ""))
+		if not by.is_empty():
+			var pt := UiPortrait.new()
+			pt.ring = Db.TIER_COLORS[Db.UNITS[by["id"]]["cost"]]; pt.stars = by["star"]; pt.id = by["id"]
+			UiKit.place(b, pt, 772, 26, 124, 124)
+	_btn(p, UiButton.make("Close", "", true, 40), 300, 206 + n * row, 380, 112, close_modal)
+
+func _place_btn(parent: Control, b: Button, x: float, y: float, w: float, h: float, fn: Callable) -> void:
+	UiKit.place(parent, b, x, y, w, h)
+	b.pressed.connect(func() -> void:
+		sfx.emit("tap")
+		fn.call())
+
+## What the treasure does, and in whose hands it does more.
+func _item_lines(p: Control, id: String, x: float, y: float, w: float, holder := "") -> void:
+	var own: String = Db.ITEMS[id]["bearer"]
+	var l := UiKit.label(_cap(UiKit.effect_text(Db.item_effect(id, holder))), 28, UiKit.IVORY)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_constant_override("line_spacing", -8)
+	UiKit.place(p, l, x, y, w, 74)
+	UiKit.place(p, UiKit.label(_bearer_note(id), 27, (Db.ITEMS[id]["color"] as Color).lightened(0.35) if own != holder or own == "" else UiKit.GOLD_HI, UiKit.bold), x, y + 74, w, 40)
+
+static func _cap(s: String) -> String: return s.left(1).to_upper() + s.substr(1)
+
+static func _bearer_note(id: String) -> String:
+	var own: String = Db.ITEMS[id]["bearer"]
+	return "The same for every hero" if own == "" else "x1.5 for %s" % Db.UNITS[own]["name"]
+
+func show_carriers(id: String) -> void:
+	if run.phase != RunState.Phase.PREP: return
+	var team := run.pieces.values()
+	team.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if (a["slot"] < 0) != (b["slot"] < 0): return a["slot"] < 0
+		if a["star"] != b["star"]: return a["star"] > b["star"]
+		return a["key"] < b["key"])
+	var rows := ceili(team.size() / 5.0); var it: Dictionary = Db.ITEMS[id]
+	var p := _open("carriers", 980, 520 + rows * 206, close_modal)
+	UiKit.place(p, UiDraw.make(func(c: Control) -> void: draw_emblem(c, id, c.size * 0.5, 78)), 40, 36, 176, 176)
+	UiKit.place(p, UiKit.label("Who shall carry it?", 50, UiKit.GOLD_HI, UiKit.display), 240, 26, 700, 72)
+	UiKit.place(p, UiKit.label("%s   %s" % [it["name"], it["deva"]], 36, (it["color"] as Color).lightened(0.35), UiKit.display), 240, 92, 700, 50)
+	_item_lines(p, id, 240, 140, 700)
+	for i in team.size():
+		var u: Dictionary = team[i]; var mine: bool = u["id"] == it["bearer"]
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		for s: String in ["normal", "hover", "pressed", "focus"]: b.add_theme_stylebox_override(s, UiKit.box(Color(UiKit.GOLD, 0.30) if mine else Color.TRANSPARENT, UiKit.GOLD_HI if mine else Color.TRANSPARENT, 3, 20))
+		_place_btn(p, b, 40 + (i % 5) * 182, 290 + (i / 5) * 206, 172, 196, func() -> void:
+			run.give_item(id, u["key"])
+			sfx.emit("blessing")
+			close_modal()
+			toast("%s carries %s" % [Db.UNITS[u["id"]]["name"], it["name"]]))
+		UiDuel.row(b, [u], 10, 172, 136, 30)
+		UiKit.place(b, UiKit.label(Db.UNITS[u["id"]]["name"] if u["slot"] < 0 else "Bench", 26, UiKit.IVORY if u["slot"] < 0 else UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 0, 150, 172, 40)
+	_btn(p, UiButton.make("Keep it for later", "", false, 38), 270, 340 + rows * 206, 440, 112, func() -> void:
+		run.stow_item(id)
+		close_modal())
+
+# ---------------------------------------------------------------- friend battle
+
+func show_duel(note := "") -> void:
+	UiDuel.build(self, _open("duel", UiDuel.W, UiDuel.H, close_modal, 0.75), note)
+
+func show_duel_result(won: bool, mine: Dictionary, rival: Dictionary) -> void:
+	_clear_bosses()
+	var p := _open("result", 940, 980, Callable(), 0.6)
+	if not won: p.accent = Color("b06a60")
+	UiKit.place(p, UiKit.label("Victory" if won else "Defeat", 92, UiKit.GOLD_HI if won else Color("f0a898"), UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 40, 860, 120)
+	UiKit.place(p, UiKit.label("Your heroes hold the field." if won else "Your friend's heroes hold the field.", 36, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 40, 160, 860, 54)
+	for t: Array in [["Your team", mine, 240.0], ["Your friend's team", rival, 460.0]]:
+		UiKit.place(p, UiKit.label(t[0], 34, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, t[2], 860, 50)
+		UiDuel.row(p, t[1]["pieces"], t[2] + 60, 940)
+	_btn(p, UiButton.make("Send your team back", "", true, 42), 170, 690, 600, 112, func() -> void:
+		OS.shell_open("https://wa.me/?text=" + UiDuel.message(mine["code"]).uri_encode()))
+	_btn(p, UiButton.make("Return to title", "", false, 38), 170, 826, 600, 112, func() -> void: title_pressed.emit())
+
+# ---------------------------------------------------------------- close-up of a special power
+
+func show_power(id: String) -> void:
+	if _power: _power.queue_free()
+	var d := Db.def(id); var col: Color = d["color"]; var foe := not Db.is_hero(id)
+	var pic := UiPortrait.texture(id)
+	_power = UiKit.place(_hud, UiDraw.make(func(c: Control) -> void:
+		var h := c.size.y; var w := c.size.x
+		var a := Color(col.darkened(0.55), 0.94); var b := Color(UiKit.MAROON_LO, 0.94)
+		c.draw_polygon([Vector2(0, 34), Vector2(w, 0), Vector2(w, h - 34), Vector2(0, h)], [a, b, b, a])
+		for e: Array in [[34.0, 0.0], [h, h - 34.0]]: c.draw_line(Vector2(0, e[0]), Vector2(w, e[1]), UiKit.RED if foe else UiKit.GOLD_HI, 5, true)
+		if pic: c.draw_texture_rect(pic, Rect2(44, 0, h - 14, h - 14), false)
+		UiKit.text(c, UiKit.display, Rect2(300, 30, w - 330, 64), "%s   %s" % [d["deva"], d["name"]], 42, UiKit.IVORY, HORIZONTAL_ALIGNMENT_LEFT)
+		var name_: String = d["ability"]["name"]
+		UiKit.text(c, UiKit.display, Rect2(300, 88, w - 330, 96), name_, UiKit.fit(name_, UiKit.display, 72, w - 340), col.lightened(0.55), HORIZONTAL_ALIGNMENT_LEFT)),
+		-W, root.size.y - _bar.size.y - 250, W, 224)
+	_power.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var p := _power
+	var tw := p.create_tween().set_ignore_time_scale().set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(p, "position:x", 0.0, 0.2).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.9)
+	tw.tween_property(p, "position:x", W, 0.22).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		if _power == p: _power = null
+		p.queue_free())
+
+# ---------------------------------------------------------------- story
+
+func begin_story() -> UiStory:
+	close_modal()
+	_hud.visible = false
+	story = UiStory.make(_safe_top, _safe_bot)
+	root.add_child(story)
+	return story
+
+func end_story(show_hud := true) -> void:
+	if story: story.queue_free()
+	story = null
+	_hud.visible = true
+	if show_hud:
+		_last_act = ""
+		_maybe_act_intro()
+
 func show_blessings(ids: Array) -> void:
 	_show_choice("blessing", ids, Db.BLESSINGS, "Receive a Blessing", "Choose one. It stays with you to the end of the campaign.", blessing_chosen)
 
 func _show_choice(kind: String, ids: Array, table: Dictionary, heading: String, note: String, chosen: Signal) -> void:
-	var astra := kind == "astra"
-	var p := _open(kind, 1056, 1226 if astra else 1084, Callable(), 0.7)
+	var astra := kind == "astra"; var item := kind == "item"
+	var p := _open(kind, 1056, 1226 if astra or item else 1084, Callable(), 0.7)
 	UiKit.place(p, UiKit.label(heading, 62, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 34, 976, 90)
 	UiKit.place(p, UiKit.label(note, 30, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 40, 120, 976, 48)
 	sfx.emit("blessing")
-	var n := ids.size(); var w := 324.0; var h := 880.0 if astra else 790.0
+	var n := ids.size(); var w := 324.0; var h := 880.0 if astra or item else 790.0
 	for i in n:
 		var id: String = ids[i]; var b: Dictionary = table[id]; var col: Color = b["color"]
 		var card := Button.new()
@@ -957,14 +1136,16 @@ func _show_choice(kind: String, ids: Array, table: Dictionary, heading: String, 
 		var dl := UiKit.label(b["desc"], 33, UiKit.IVORY, null, HORIZONTAL_ALIGNMENT_CENTER)
 		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		UiKit.place(card, dl, 24, 530, w - 48, 230)
-		if astra:
+		if astra or item:
 			dl.add_theme_font_size_override("font_size", 30)
 			dl.add_theme_constant_override("line_spacing", -6)
 			dl.position.y = 526; dl.size.y = 226
-			var nl := UiKit.label(astra_numbers(id, Db.act_number(run.round_no + 1)), 27, col.lightened(0.4), UiKit.bold, HORIZONTAL_ALIGNMENT_CENTER)
+			var facts := astra_numbers(id, Db.act_number(run.round_no + 1)) if astra else "%s.\n%s" % [_cap(UiKit.effect_text(b["effect"])), _bearer_note(id)]
+			if item: dl.size.y = 172
+			var nl := UiKit.label(facts, 27, col.lightened(0.4), UiKit.bold, HORIZONTAL_ALIGNMENT_CENTER)
 			nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			nl.add_theme_constant_override("line_spacing", -8)
-			UiKit.place(card, nl, 14, 758, w - 28, 104)
+			UiKit.place(card, nl, 14, 758 if astra else 700, w - 28, 104 if astra else 166)
 		card.pressed.connect(func() -> void:
 			sfx.emit("tap")
 			chosen.emit(id))
@@ -972,7 +1153,7 @@ func _show_choice(kind: String, ids: Array, table: Dictionary, heading: String, 
 		var tw := create_tween().set_ignore_time_scale()
 		tw.tween_interval(0.12 + 0.1 * i)
 		tw.tween_property(card, "modulate:a", 1.0, 0.25)
-	if astra: UiKit.place(p, UiKit.label(_foe_note(), 28, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 40, 1092, 976, 48)
+	if astra or item: UiKit.place(p, UiKit.label(_foe_note() if astra else "For each treasure carried into battle, the asuras gain %d%% health." % roundi(Db.ITEM_FOE_HP * 100), 28, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 40, 1092, 976, 48)
 
 func show_over(won: bool) -> void:
 	var p := _open("over", 940, 1180, Callable(), 0.75)
@@ -1060,9 +1241,10 @@ func show_title(has_save: bool) -> void:
 		_btn(c, UiButton.make("New Campaign", "", false, 44), 210, by + 152, 660, 116, _confirm_new)
 	else:
 		_btn(c, UiButton.make("New Campaign", "", true, 54), 210, by + 60, 660, 140, func() -> void: new_run_pressed.emit())
-	_btn(c, UiButton.make("How to play", "", false, 36), 210, by + 288, 320, 106, show_help)
-	_sound_button(c, 550, by + 288, 320, 106)
-	_voice_button(c, 210, by + 412, 660, 100)
+	_btn(c, UiButton.make("Friend battle", "heroes", false, 40), 210, by + 284, 660, 108, show_duel)
+	_btn(c, UiButton.make("How to play", "", false, 36), 210, by + 408, 320, 100, show_help)
+	_sound_button(c, 550, by + 408, 320, 100)
+	_voice_button(c, 210, by + 524, 660, 96)
 	if is_inside_tree():
 		c.modulate.a = 0
 		create_tween().set_ignore_time_scale().tween_property(c, "modulate:a", 1.0, 0.5)
