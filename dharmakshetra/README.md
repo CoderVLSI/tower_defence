@@ -6,7 +6,10 @@ Deities are never units; they are honoured only through blessings and divine ast
 
 **Divine astras.** After rounds 1, 4, 7 and 10 choose one of three (eight in all: Brahmastra, Pashupatastra, Narayanastra,
 Varunastra, Vayavyastra, Sammohanastra, Prajnastra, Garudastra). Tap an astra during battle to invoke it, once in each battle.
-They grow stronger with each act, and the asuras gain 15% health for each one held.
+They grow stronger with each act, and the asuras gain 12% health for each one held.
+
+**The endless march.** After Ravana falls the same heroes may march on. Five hosts come in turn, stronger every round, through all
+three lands, until life runs out. The farthest round won is kept on the phone (`record.gd`) and shown on the title screen.
 
 ## Run
 Open this folder in Godot 4.5 and press F5, or:
@@ -14,7 +17,7 @@ Open this folder in Godot 4.5 and press F5, or:
     godot --headless --path . --import     # first time only
     godot --path .
 
-`-- --autoplay [--rounds=N] [--seed=N]` plays by itself.
+`-- --autoplay [--endless] [--rounds=N] [--seed=N]` plays by itself.
 
 ## Layout
 - `scripts/core` data (`db.gd`: every number), battle simulation, run economy, sound
@@ -27,7 +30,7 @@ Rebuild a model: `bob eval art/units/karna.pipe --out assets/models/karna.glb`, 
 
 ## Test
     godot --headless --path . -s tests/run_tests.gd
-    godot --headless --path . -s tests/balance.gd
+    godot --headless --path . -s tests/balance.gd                  # add `-- endless=1` to march on after each victory
 
 Fonts: Yatra One and Mukta (SIL OFL, licences in `assets/fonts`). 
 

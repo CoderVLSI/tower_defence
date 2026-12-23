@@ -6,13 +6,14 @@ const FILE := "user://duel.cfg"
 const W := 1000.0
 const H := 1290.0
 
-## Remembers the team of the farthest battle fought so far.
+## Remembers the team of the farthest battle fought so far. Codes hold no round beyond the last of the campaign.
 static func remember(run: RunState) -> void:
+	var at := mini(run.round_no, Db.MAX_ROUND)
 	var c := ConfigFile.new()
 	c.load(FILE)
 	var old := TeamCode.decode(str(c.get_value("duel", "mine", "")))
-	if not old.is_empty() and old["round"] > run.round_no: return
-	var code := TeamCode.encode(run.board_pieces(), run.blessings, run.round_no)
+	if not old.is_empty() and old["round"] > at: return
+	var code := TeamCode.encode(run.board_pieces(), run.blessings, at)
 	if code == "": return
 	c.set_value("duel", "mine", code)
 	c.save(FILE)

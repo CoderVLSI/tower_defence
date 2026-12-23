@@ -58,6 +58,12 @@ const UNITS := {
 		"ability": {"name": "Terrible Vow", "desc": "His vow shields every ally nearby and strikes fear in foes.", "shape": "self_aoe", "radius": 2.6, "power": [260, 420, 1200], "kind": "astra", "stun": 1.2, "shield": [250, 400, 1000]}},
 	"agastya": {"name": "Agastya", "deva": "अगस्त्य", "cost": 5, "origin": "vana", "cls": "astradhari", "hp": 880, "atk": 78, "aspd": 0.75, "range": 4, "armor": 28, "ward": 50, "mana": 80, "color": Color("e07b2a"),
 		"ability": {"name": "Drinker of Oceans", "desc": "Releases the ocean he once drank over a wide area.", "shape": "aoe", "radius": 2.6, "power": [420, 660, 1800], "kind": "astra", "slow": 2.5}},
+	"shikhandi": {"name": "Shikhandi", "deva": "शिखण्डी", "cost": 2, "origin": "pandava", "cls": "dhanurdhara", "hp": 540, "atk": 60, "aspd": 0.85, "range": 4, "armor": 18, "ward": 24, "mana": 60, "color": Color("a83f9c"),
+		"ability": {"name": "Amba's Vow", "desc": "One arrow bearing an old vow. The foe struck forgets its power.", "shape": "strike", "power": [340, 540, 900], "kind": "phys", "slow": 2.0, "drain": true}},
+	"sugriva": {"name": "Sugriva", "deva": "सुग्रीव", "cost": 3, "origin": "vanara", "cls": "yoddha", "hp": 880, "atk": 72, "aspd": 0.72, "range": 1, "armor": 34, "ward": 26, "mana": 70, "color": Color("e0641c"),
+		"ability": {"name": "Shala Tree Hurl", "desc": "Hurls an uprooted tree through a whole line of foes.", "shape": "line", "length": 4, "power": [260, 410, 720], "kind": "phys", "stun": 0.8}},
+	"ghatotkacha": {"name": "Ghatotkacha", "deva": "घटोत्कच", "cost": 4, "origin": "pandava", "cls": "gadadhara", "hp": 1080, "atk": 86, "aspd": 0.62, "range": 1, "armor": 42, "ward": 28, "mana": 85, "color": Color("5f86b8"),
+		"ability": {"name": "Falling Mountain", "desc": "Grows vast as a hill and crashes down on the back line.", "shape": "leap", "radius": 2.0, "power": [330, 520, 1150], "kind": "phys", "stun": 1.3}},
 }
 
 ## Asura hosts. scale = model scale in view. boss = shows a boss bar.
@@ -116,7 +122,7 @@ const BLESSINGS := {
 ## mend / guard: heals / shields heroes by a share of their full health    cleanse: ends burning, slowness and stun on heroes
 ## bane: {enemy id: power by act}, struck wherever they stand.
 const ASTRA_ROUNDS := [1, 4, 7, 10]
-const ASTRA_FOE_HP := 0.15       # the asura host answers each astra the player holds with this much more health
+const ASTRA_FOE_HP := 0.12       # the asura host answers each astra the player holds with this much more health
 const ASTRAS := {
 	"brahmastra": {"hint": "One mighty foe", "name": "Brahmastra", "deva": "ब्रह्मास्त्र", "title": "Gift of Brahma", "desc": "Falls upon the mightiest foe with the fire of creation.", "color": Color("ffc24a"),
 		"aim": "mightiest", "kind": "astra", "power": [1250, 2600, 4600], "burn": 300},
@@ -140,7 +146,7 @@ const ASTRAS := {
 ## effect: same keys as traits, for the bearer only; `rise`: returns once per battle with that share of health.
 ## bearer: the hero it belongs to in the epics. In those hands every effect is BEARER_BONUS times as strong.
 const ITEM_ROUNDS := [3, 6, 9, 12]
-const ITEM_FOE_HP := 0.06        # added health of the asura host for each item carried into battle
+const ITEM_FOE_HP := 0.05        # added health of the asura host for each item carried into battle
 const BEARER_BONUS := 1.5
 const ITEMS := {
 	"kavacha": {"name": "Kavacha Kundala", "deva": "कवच कुण्डल", "title": "Karna's golden armour", "desc": "The armour and earrings Karna was born with.", "color": Color("f2b63a"), "bearer": "karna", "effect": {"start_shield": 0.35, "armor": 25}},
@@ -183,6 +189,31 @@ const WAVES := {
 	15: [["ravana", 1, 2, 5], ["danava", 3, 1, 4], ["danava", 3, 4, 4], ["danava", 3, 3, 4], ["danava", 3, 2, 4], ["pishacha", 3, 0, 4], ["pishacha", 3, 5, 4], ["pishacha", 3, 5, 5], ["mayavi", 3, 0, 7], ["mayavi", 3, 3, 7], ["nagasura", 3, 5, 7], ["nagasura", 3, 2, 7]],
 }
 
+## The endless march, after Ravana has fallen: five hosts in turn, stronger with every round.
+const ENDLESS := [
+	[["danava", 3, 1, 4], ["danava", 3, 2, 4], ["danava", 3, 3, 4], ["danava", 3, 4, 4], ["pishacha", 3, 0, 4], ["pishacha", 3, 5, 4], ["pishacha", 3, 0, 5], ["pishacha", 3, 5, 5], ["nagasura", 3, 1, 7], ["nagasura", 3, 4, 7], ["mayavi", 3, 2, 7], ["mayavi", 3, 3, 7]],
+	[["kumbhakarna", 2, 2, 5], ["kumbhakarna", 1, 4, 5], ["danava", 3, 1, 4], ["danava", 3, 3, 4], ["nagasura", 3, 0, 7], ["nagasura", 3, 5, 7], ["nagasura", 3, 3, 7], ["mayavi", 3, 2, 7]],
+	[["pishacha", 3, 0, 4], ["pishacha", 3, 1, 4], ["pishacha", 3, 4, 4], ["pishacha", 3, 5, 4], ["danava", 3, 2, 4], ["danava", 3, 3, 4], ["mayavi", 3, 1, 6], ["mayavi", 3, 4, 6], ["mayavi", 3, 2, 7], ["nagasura", 3, 3, 7], ["nagasura", 3, 0, 7], ["nagasura", 3, 5, 7]],
+	[["mahishasura", 1, 1, 5], ["mahishasura", 1, 4, 5], ["danava", 3, 2, 4], ["danava", 3, 3, 4], ["pishacha", 3, 0, 4], ["pishacha", 3, 5, 4], ["mayavi", 3, 2, 7], ["mayavi", 3, 3, 7], ["nagasura", 3, 5, 7]],
+	[["ravana", 1, 2, 5], ["kumbhakarna", 2, 4, 5], ["mahishasura", 1, 0, 5], ["danava", 3, 1, 4], ["danava", 3, 3, 4], ["pishacha", 3, 5, 4], ["mayavi", 3, 1, 7], ["mayavi", 3, 4, 7], ["nagasura", 3, 3, 7], ["nagasura", 3, 2, 7]],
+]
+const ENDLESS_LIFE := 50         # the march begins with at least this much life
+
+static func wave(r: int) -> Array:
+	if r <= MAX_ROUND: return WAVES.get(r, [])
+	return ENDLESS[(r - MAX_ROUND - 1) % ENDLESS.size()]
+
+## How much stronger the asuras of an endless round are, as effects.
+static func foe_might(r: int) -> Dictionary:
+	var n := maxi(0, r - MAX_ROUND)
+	return {} if n == 0 else {"hp": 0.10 * n + 0.012 * n * n, "atk": 0.06 * n, "spell": 0.06 * n}
+
+static func has_blessing(r: int) -> bool:
+	return BLESSING_ROUNDS.has(r) or (r > MAX_ROUND and r % 5 == 0)
+
+static func has_item(r: int) -> bool:
+	return ITEM_ROUNDS.has(r) or (r > MAX_ROUND and r % 5 == 2)
+
 static func def(id: String) -> Dictionary:
 	return UNITS[id] if UNITS.has(id) else ENEMIES[id]
 
@@ -216,12 +247,16 @@ static func trait_tier(t: String, count: int) -> int:
 		if count >= TRAITS[t]["tiers"][i][0]: r = i
 	return r
 
-## 1, 2 or 3.
+## 1, 2 or 3: how strong the divine astras are. The endless march keeps the third.
 static func act_number(r: int) -> int:
+	return 3 if r > MAX_ROUND else scene_number(r)
+
+## 1, 2 or 3: where a round is fought. The endless march walks through all three again and again.
+static func scene_number(r: int) -> int:
 	return ACTS.values().find(act_for_round(r)) + 1
 
 static func act_for_round(r: int) -> Dictionary:
 	var best: Dictionary = ACTS[1]
 	for k in ACTS:
-		if r >= k: best = ACTS[k]
+		if (r - 1) % MAX_ROUND + 1 >= k: best = ACTS[k]
 	return best

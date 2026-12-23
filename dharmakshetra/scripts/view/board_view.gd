@@ -22,6 +22,7 @@ const OUTRO := 1.5
 const SPOT_HOLD := 1.15             # close-up of a special power (seconds)
 const SPOT_OUT := 0.35              # then time gathers speed again
 const SPOT_PACE := 0.30             # speed of the battle meanwhile
+const SPOT_FROM := [Vector2(35, 14), Vector2(-35, 14), Vector2(60, 16), Vector2(-60, 16), Vector2(35, 28), Vector2(-35, 28), Vector2(85, 20), Vector2(-85, 20), Vector2(20, 42), Vector2(-20, 42), Vector2(60, 42), Vector2(-60, 42)]
 const SPOT_REST := 4.0              # quiet between two close-ups
 const NO_CELL := Vector2i(-1, -1)
 
@@ -70,7 +71,7 @@ var _field_dist := 0.0              # distance at which the whole field fits in 
 var _follow_beat := 0.0
 var _spot: UnitView                 # whose power is being shown
 var _spot_t := -1.0
-var _spot_side := 1.0
+var _spot_at := Vector2(35, 14)
 var _spot_wait := 0.0
 var _spot_seen := {}                # uids shown in this battle
 var _spot_from := Transform3D.IDENTITY
@@ -174,7 +175,7 @@ func _build_grid() -> void:
 	_slot_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; _slot_mark.visible = false; add_child(_slot_mark)
 
 func set_act(round_no: int) -> void:
-	var a := 0 if round_no < 6 else (1 if round_no < 11 else 2)
+	var a := Db.scene_number(round_no) - 1
 	if a == _act: return
 	var first := _act < 0
 	_act = a
@@ -305,24 +306,28 @@ func _tick_spot(dt: float) -> void:
 		camera.cull_mask |= UnitView.INFO_LAYER
 		return
 	camera.cull_mask &= ~UnitView.INFO_LAYER
-	camera.transform = _spot_pose(_spot, _spot_side, 1.0 - 0.14 * _spot_t / SPOT_HOLD)
+	camera.transform = _spot_pose(_spot, _spot_at, 1.0 - 0.14 * _spot_t / SPOT_HOLD)
 
-## Three quarters from the front; `side` is -1 or 1. A little below the middle of the picture, above the banner.
-func _spot_pose(v: UnitView, side: float, k: float) -> Transform3D:
+## Three quarters from the front; `at` is the turn away from the front and the steepness, in degrees. A little below the middle of
+## the picture, above the banner.
+func _spot_pose(v: UnitView, at: Vector2, k: float) -> Transform3D:
 	var tall := v.height
-	var b := Basis(Vector3.UP, v.yaw + side * 0.62) * Basis(Vector3.RIGHT, deg_to_rad(-14.0))
+	var b := Basis(Vector3.UP, v.yaw + deg_to_rad(at.x)) * Basis(Vector3.RIGHT, deg_to_rad(-at.y))
 	return Transform3D(b, v.position + Vector3(0, tall * 0.50, 0) + b.z * (tall * 2.5 + 1.0) * k)
 
-## The side from which fewer others stand in the way.
-func _clear_side(v: UnitView) -> float:
-	var best := 1.0; var most := -1.0
-	for side: float in [1.0, -1.0]:
-		var eye := _spot_pose(v, side, 1.0).origin; var room := 9.0
+## The first of the places in SPOT_FROM, best liked first, from which nobody stands in the way; else the one with the most room.
+func _clear_spot(v: UnitView) -> Vector2:
+	var best: Vector2 = SPOT_FROM[0]; var most := -INF
+	var face := v.position + Vector3(0, v.height * 0.6, 0)
+	for at: Vector2 in SPOT_FROM:
+		var eye := _spot_pose(v, at, 0.93).origin; var room := 9.0
 		for o: UnitView in _by_uid.values():
 			if o == v or o.dead: continue
-			var q := o.position + Vector3(0, o.height * 0.5, 0)
-			room = minf(room, Geometry3D.get_closest_point_to_segment(q, eye, v.position + Vector3(0, v.height * 0.5, 0)).distance_to(q))
-		if room > most: most = room; best = side
+			var head := o.position + Vector3(0, o.height, 0)            # a standing figure against the line of sight
+			var p := Geometry3D.get_closest_points_between_segments(o.position, head, face, eye)
+			room = minf(room, p[0].distance_to(p[1]) - o.height * 0.3)
+		if room > 0.12: return at
+		if room > most: most = room; best = at
 	return best
 
 func _try_spot(v: UnitView) -> void:
@@ -330,7 +335,7 @@ func _try_spot(v: UnitView) -> void:
 	if not (v.boss or int(v.def.get("cost", 0)) >= 3 or v.star >= 3 and not v.foe): return
 	if _dusk_to > 0.0: return                      # a divine astra is falling: the whole field must be seen
 	_spot_seen[v.uid] = true
-	_spot = v; _spot_t = 0.0; _spot_side = _clear_side(v)
+	_spot = v; _spot_t = 0.0; _spot_at = _clear_spot(v)
 	power.emit(v.id)
 
 # ------------------------------------------------------------------ story
@@ -421,7 +426,7 @@ func _show_wave() -> void:
 	for v in _foes: _free_view(v)
 	_foes.clear()
 	_shown_round = _run.round_no
-	for w: Array in Db.WAVES.get(_run.round_no, []):
+	for w: Array in Db.wave(_run.round_no):
 		var v := _make_view(w[0], w[1], true)
 		v.place(cell_to_world(Vector2i(w[2], w[3])))
 		v.spawn(0.7 if v.boss else 0.35)
@@ -656,7 +661,7 @@ func _on_event(ev: Dictionary) -> void:
 			var v: UnitView = _by_uid.get(ev["uid"])
 			if v:
 				vfx.burst("dust", v.position + Vector3(0, 0.1, 0), Color(0.9, 0.8, 0.65, 0.5), 0.25, speed)
-				v.leap(cell_to_world(ev["to"]), ev["dur"])
+				v.leap(cell_to_world(ev["to"]), ev["dur"], 0.9 if v.id == "ghatotkacha" else 0.0)
 		"heal":
 			var v: UnitView = _by_uid.get(ev["target"])
 			if v and int(ev["amount"]) >= 1:
@@ -901,10 +906,17 @@ func _land_cast(ev: Dictionary) -> void:
 					var w := cell_to_world(cell)
 					if w.distance_squared_to(a) > b.distance_squared_to(a): b = w
 				var dir := (b - a).normalized()
-				vfx.strip(a + dir * 0.3, b + dir * 0.6, 0.75, 0.85, BoardVfx.FIRE if burn else c)
 				var n := mini(cells.size(), 6)
-				for i in n: vfx.burst("flame", a.lerp(b, (i + 1.0) / n) + Vector3(0, 0.15, 0), BoardVfx.FIRE, 0.3, speed)
-				shake(0.5); sfx.emit("fire")
+				if burn:
+					vfx.strip(a + dir * 0.3, b + dir * 0.6, 0.75, 0.85, BoardVfx.FIRE)
+					for i in n: vfx.burst("flame", a.lerp(b, (i + 1.0) / n) + Vector3(0, 0.15, 0), BoardVfx.FIRE, 0.3, speed)
+				else:             # a tree tearing through the ranks: earth and leaves
+					vfx.strip(a + dir * 0.3, b + dir * 0.6, 0.6, 0.5, Color("ffc890"))
+					for i in n:
+						var w := a.lerp(b, (i + 1.0) / n)
+						vfx.burst("dust", w + Vector3(0, 0.1, 0), Color(0.85, 0.72, 0.52, 0.6), 0.35, speed)
+						vfx.burst("spark", w + Vector3(0, 0.5, 0), Color("7ed04a"), 0.35, speed)
+				shake(0.5); sfx.emit("fire" if burn else "hit_mace")
 		"allies":
 			vfx.ground(BoardVfx.SHOCK, v.position, r, 0.8, Color("9dffa8"), 1.0)
 			vfx.ground(BoardVfx.DISC, v.position, r, 0.8, Color("ffe08a"), 0.5)
@@ -914,7 +926,7 @@ func _land_cast(ev: Dictionary) -> void:
 			vfx.ground(BoardVfx.SHOCK, v.home(), r, 0.55, c, 2.2)
 			vfx.burst("dust", v.home() + Vector3(0, 0.1, 0), Color(0.9, 0.8, 0.65, 0.55), r * 0.4, speed)
 			vfx.burst("spark", v.home() + Vector3(0, 0.3, 0), c, 0.3, speed)
-			shake(0.85 if v.boss else 0.45); sfx.emit("hit_mace")
+			shake(0.85 if v.boss or v.id == "ghatotkacha" else 0.45); sfx.emit("hit_mace")
 		"strike":
 			var o: UnitView = _by_uid.get(ev["target"])
 			if o and int(v.def.get("range", 1)) == 1: vfx.spawn(BoardVfx.STAR, o.center(), 0.9, 0.3, c, 1.2)

@@ -54,7 +54,7 @@ static func _read(s: String) -> Dictionary:
 		if mask & (1 << i):
 			if i >= Db.BLESSINGS.size(): return {}
 			bless.append(Db.BLESSINGS.keys()[i])
-	if bless.size() > Db.BLESSING_ROUNDS.size(): return {}
+	if bless.size() > Db.BLESSINGS.size(): return {}
 	var pieces: Array = []; var cells := {}; var items := {}
 	for i in n:
 		var at := 24 + i * 17

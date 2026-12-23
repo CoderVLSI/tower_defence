@@ -57,8 +57,9 @@ var _duel := false                # two teams of heroes: the clock favours neith
 
 # ---------------------------------------------------------------- setup
 
+## `might`: effects that strengthen the asuras (the endless march).
 ## With foe_blessings (an Array) the foes are another player's heroes, strengthened by their own traits, items and blessings.
-func setup(heroes: Array, foes: Array, blessings: Array, seed_: int, astras_: Array = [], act := 1, foe_blessings: Variant = null) -> void:
+func setup(heroes: Array, foes: Array, blessings: Array, seed_: int, astras_: Array = [], act := 1, foe_blessings: Variant = null, might: Dictionary = {}) -> void:
 	units.clear(); _events.clear(); _pending.clear()
 	_rng.seed = seed_
 	_acc = 0.0; _now = 0; time = 0.0; _next_uid = 1
@@ -76,8 +77,9 @@ func setup(heroes: Array, foes: Array, blessings: Array, seed_: int, astras_: Ar
 	if _duel: _spawn_heroes(foes, 1, _team_fx(foes, foe_blessings))
 	else:
 		var carried := heroes.filter(func(h: Dictionary) -> bool: return h.get("item", "") != "").size()
-		for f: Dictionary in foes:
-			_spawn(f["id"], 1, f["star"], f["cell"], f.get("key", -1), {"hp": astras.size() * Db.ASTRA_FOE_HP + carried * Db.ITEM_FOE_HP})
+		var fx := {"hp": astras.size() * Db.ASTRA_FOE_HP + carried * Db.ITEM_FOE_HP}
+		_add_fx(fx, might)
+		for f: Dictionary in foes: _spawn(f["id"], 1, f["star"], f["cell"], f.get("key", -1), fx)
 	if _count(0) == 0 or _count(1) == 0: _check_end()
 
 
@@ -480,6 +482,7 @@ func _ability_hit(u: Dictionary, tgt: Dictionary, ab: Dictionary) -> void:
 	var p: float = _by_star(ab["power"], u["star"]) * astra
 	if p > 0.0: _damage(u, tgt, p, ab["kind"], false)
 	if not tgt["alive"]: return
+	if ab.get("drain", false): tgt["mana"] = tgt["mana"] / 2 if tgt["boss"] and u["uid"] != 0 else 0      # only a divine astra empties a lord
 	if ab.has("stun"): _stun(tgt, ab["stun"])
 	if ab.has("slow"):
 		var n := _ticks(ab["slow"])
@@ -581,7 +584,6 @@ func _land_astra() -> void:
 			var extra: float = f["hp"] * a.get("health", 0.0) * (0.5 if f["boss"] else 1.0)
 			if extra >= 1.0: _damage(_sky, f, extra * _sky["spell"], a["kind"], false)
 			if f["alive"]: _ability_hit(_sky, f, a)
-			if f["alive"] and a.get("drain", false): f["mana"] = 0
 	for f: Dictionary in _living(1):
 		if a.has("bane") and (a["bane"] as Dictionary).has(f["id"]):
 			_damage(_sky, f, _by_star(a["bane"][f["id"]], _sky["star"]) * _sky["spell"], a["kind"], false)

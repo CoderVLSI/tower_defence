@@ -11,6 +11,7 @@ signal item_chosen(id: String)
 signal duel_pressed(mine: Dictionary, rival: Dictionary)
 signal close_ups_toggled(on: bool)
 signal restart_pressed
+signal march_pressed                    # on into the endless march
 signal speed_toggled(speed: float)
 signal sfx(name: String)
 signal new_run_pressed
@@ -264,11 +265,11 @@ func blocks(pos: Vector2) -> bool:
 func refresh() -> void:
 	if run == null: return
 	var act := Db.act_for_round(run.round_no)
-	var num: int = Db.ACTS.values().find(act) + 1
+	var num := Db.scene_number(run.round_no)
 	_act_name.text = act["name"]
 	if run.duel: _act_name.text = "Friend battle"
 	_act_name.add_theme_font_size_override("font_size", UiKit.fit(_act_name.text, UiKit.display, 38, 384))
-	_act_deva.text = act["deva"] if run.duel else "Act %s   %s" % [UiKit.roman(num), act["deva"]]
+	_act_deva.text = act["deva"] if run.duel else ("Endless   %s" % act["deva"] if run.is_endless() else "Act %s   %s" % [UiKit.roman(num), act["deva"]])
 	_track.visible = not run.duel
 	_life.visible = not run.duel
 	_refresh_blessings()
@@ -386,9 +387,10 @@ func _draw_track(c: Control) -> void:
 	if run == null: return
 	var n := Db.MAX_ROUND; var y := 17.0; var x0 := 26.0; var step := (c.size.x - 52) / (n - 1)
 	c.draw_line(Vector2(x0, y), Vector2(x0 + step * (n - 1), y), Color(UiKit.GOLD_LO, 0.8), 3, true)
-	c.draw_line(Vector2(x0, y), Vector2(x0 + step * (run.round_no - 1), y), UiKit.GOLD, 4, true)
-	for r in range(1, n + 1):
-		var p := Vector2(x0 + step * (r - 1), y); var boss := _has_boss(r)
+	c.draw_line(Vector2(x0, y), Vector2(x0 + step * ((run.round_no - 1) % n), y), UiKit.GOLD, 4, true)
+	var first := run.round_no - (run.round_no - 1) % n          # the endless march turns to a new row of fifteen
+	for r in range(first, first + n):
+		var p := Vector2(x0 + step * (r - first), y); var boss := _has_boss(r)
 		var col := UiKit.GOLD if r < run.round_no else (UiKit.GOLD_HI if r == run.round_no else Color("5b4048"))
 		if r == run.round_no:
 			c.draw_circle(p, 17, Color("a8432c"), true, -1, true)
@@ -403,7 +405,7 @@ func _draw_track(c: Control) -> void:
 			c.draw_circle(p, 7, col, true, -1, true)
 
 static func _has_boss(r: int) -> bool:
-	for w: Array in Db.WAVES[r]:
+	for w: Array in Db.wave(r):
 		if Db.ENEMIES[w[0]].get("boss", false): return true
 	return false
 
@@ -747,7 +749,7 @@ func show_help() -> void:
 		["lotus", "After some rounds a blessing is offered. Choose one of three."],
 		["blaze", "Other rounds grant a divine astra. Tap it in battle to invoke it, once in each battle."],
 		["gem", "Treasures of the epics make one hero stronger, most of all their own bearer. Tap the gem to hand them out."],
-		["flame", "Defeat costs life. Hold the flame through fifteen rounds."]]
+		["flame", "Defeat costs life. Hold the flame through fifteen rounds, then march on without end."]]
 	for i in rows.size():
 		var y := 146.0 + i * 122
 		UiKit.place(p, UiDraw.icon(rows[i][0], UiKit.GOLD), 56, y + 18, 72, 72)
@@ -891,6 +893,7 @@ static func ability_numbers(ab: Dictionary, star: int) -> String:
 	if ab.has("burn"): out.append("Burns for %d over 3 s" % ab["burn"])
 	if ab.has("stun"): out.append("Stuns %s s" % str(ab["stun"]))
 	if ab.has("slow"): out.append("Slows for %s s" % str(ab["slow"]))
+	if ab.get("drain", false): out.append("Empties its mana (a lord loses half)")
 	match ab["shape"]:
 		"volley": out.append("Strikes up to %d foes" % ab["count"])
 		"line": out.append("Reaches %d cells" % ab["length"])
@@ -902,7 +905,7 @@ func show_result() -> void:
 	var r: Dictionary = run.last_result; var won: bool = r["won"]; var g: Dictionary = r["gold"]
 	var rows := [["Tribute", g["base"]], ["Interest", g["interest"]], ["Streak of %d" % absi(run.streak) if absi(run.streak) > 1 else "Streak", g["streak"]]]
 	if g["blessing"] > 0: rows.append(["Blessing", g["blessing"]])
-	var last_stand: bool = not won and run.round_no >= Db.MAX_ROUND and run.life > 0      # the final round may be fought again
+	var last_stand: bool = not won and run.round_no == Db.MAX_ROUND and run.life > 0      # the final round may be fought again
 	var note := "The asura host is broken." if won else "%s  -%d life" % ["Ravana still stands." if last_stand else "The heroes withdraw in light.", r["damage"]]
 	_clear_bosses()
 	var h := 676.0 + rows.size() * 66
@@ -1156,7 +1159,8 @@ func _show_choice(kind: String, ids: Array, table: Dictionary, heading: String, 
 	if astra or item: UiKit.place(p, UiKit.label(_foe_note() if astra else "For each treasure carried into battle, the asuras gain %d%% health." % roundi(Db.ITEM_FOE_HP * 100), 28, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 40, 1092, 976, 48)
 
 func show_over(won: bool) -> void:
-	var p := _open("over", 940, 1180, Callable(), 0.75)
+	var far := run.is_endless()          # the march is over: no defeat, a record
+	var p := _open("over", 940, 1316 if won else 1180, Callable(), 0.75)
 	sfx.emit("victory" if won else "lose")
 	if not won: p.accent = Color("b06a60")
 	UiKit.place(p, UiDraw.make(func(c: Control) -> void:
@@ -1164,12 +1168,12 @@ func show_over(won: bool) -> void:
 		for i in 6: c.draw_circle(m, 130 - i * 14, Color(1.0, 0.7, 0.35, 0.06))
 		UiIcons.draw(c, "sun" if won else "flame", m, 104, Color("ffd27a"), Color("b8662a"))), 330, 40, 280, 270)
 	UiKit.place(p, UiKit.label("विजय" if won else "युद्धान्त", 60, UiKit.DIM, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 306, 860, 90)
-	UiKit.place(p, UiKit.label("Dharma Prevails" if won else "The Field Falls Silent", 72, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 30, 390, 880, 104)
-	var tx := UiKit.label("The shores of Lanka are free, and the heroes return home in song." if won else "The heroes withdraw in light. Gather them, and rise again.", 34, UiKit.IVORY, null, HORIZONTAL_ALIGNMENT_CENTER)
+	UiKit.place(p, UiKit.label("Dharma Prevails" if won else ("The March Ends" if far else "The Field Falls Silent"), 72, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 30, 390, 880, 104)
+	var tx := UiKit.label("The shores of Lanka are free, and the heroes return home in song. More hosts gather." if won else "Ravana fell, and still they marched on. The bards will sing of round %d." % run.round_no if far else "The heroes withdraw in light. Gather them, and rise again.", 34, UiKit.IVORY, null, HORIZONTAL_ALIGNMENT_CENTER)
 	tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tx.add_theme_constant_override("line_spacing", -8)
 	UiKit.place(p, tx, 90, 490, 760, 124)
-	UiKit.place(p, UiKit.label("Round %d of %d     Level %d     Life %d" % [run.round_no, Db.MAX_ROUND, run.level, run.life], 34, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 40, 612, 860, 54)
+	UiKit.place(p, UiKit.label(("Round %d     Farthest won: %s     Level %d" % [run.round_no, str(Record.best()) if Record.best() > 0 else "none yet", run.level]) if far else "Round %d of %d     Level %d     Life %d" % [run.round_no, Db.MAX_ROUND, run.level, run.life], 34, UiKit.DIM, null, HORIZONTAL_ALIGNMENT_CENTER), 40, 612, 860, 54)
 	var team := run.board_pieces()
 	var n := team.size(); var s := minf(124, (848.0 - maxi(0, n - 1) * 12) / maxi(1, n))
 	for i in n:
@@ -1178,14 +1182,18 @@ func show_over(won: bool) -> void:
 		pt.stars = team[i]["star"]
 		pt.id = team[i]["id"]
 		UiKit.place(p, pt, 470 - (n * s + (n - 1) * 12) * 0.5 + i * (s + 12), 690, s, s)
-	_btn(p, UiButton.make("New Campaign", "", true, 46), 190, 866, 560, 118, func() -> void: restart_pressed.emit())
-	_btn(p, UiButton.make("Return to title", "", false, 38), 190, 1006, 560, 112, func() -> void: title_pressed.emit())
+	var y := 866.0
+	if won:
+		_btn(p, UiButton.make("March on without end", "", true, 46), 150, y, 640, 124, func() -> void: march_pressed.emit())
+		y += 144
+	_btn(p, UiButton.make("New Campaign", "", not won, 46 if not won else 38), 190, y, 560, 118, func() -> void: restart_pressed.emit())
+	_btn(p, UiButton.make("Return to title", "", false, 38), 190, y + 138, 560, 112, func() -> void: title_pressed.emit())
 
 func _maybe_act_intro() -> void:
 	var act := Db.act_for_round(run.round_no)
 	if act["name"] == _last_act: return
 	_last_act = act["name"]
-	var num: int = Db.ACTS.values().find(act) + 1
+	var num := Db.scene_number(run.round_no); var line := "The endless march" if run.is_endless() else "Act %s" % UiKit.roman(num)
 	var b := UiDraw.make(func(c: Control) -> void:
 		var clear := Color(UiKit.MAROON_LO, 0.0); var solid := Color(UiKit.MAROON_LO, 0.94); var w := c.size.x; var h := c.size.y
 		for seg: Array in [[0.0, 0.18, clear, solid], [0.18, 0.82, solid, solid], [0.82, 1.0, solid, clear]]:
@@ -1193,7 +1201,7 @@ func _maybe_act_intro() -> void:
 		for y: float in [6.0, h - 6.0]:
 			c.draw_line(Vector2(w * 0.12, y), Vector2(w * 0.88, y), UiKit.GOLD, 3, true)
 			UiIcons.draw(c, "diamond", Vector2(w * 0.5, y), 12, UiKit.GOLD_HI)
-		UiKit.text(c, UiKit.body, Rect2(0, 24, w, 50), "Act %s" % UiKit.roman(num), 36, UiKit.DIM)
+		UiKit.text(c, UiKit.body, Rect2(0, 24, w, 50), line, 36, UiKit.DIM)
 		UiKit.text(c, UiKit.display, Rect2(0, 70, w, 120), act["deva"], 92, UiKit.GOLD_HI)
 		UiKit.text(c, UiKit.display, Rect2(0, 194, w, 70), act["name"], 50, UiKit.IVORY))
 	_hud.add_child(b)
@@ -1235,6 +1243,7 @@ func show_title(has_save: bool) -> void:
 	en.add_theme_constant_override("shadow_offset_y", 4)
 	UiKit.place(c, en, 0, y + 216, W, 110)
 	UiKit.place(c, UiKit.label("Heroes of the epics against the asura hosts", 34, Color("f3cfa0"), null, HORIZONTAL_ALIGNMENT_CENTER), 0, y + 322, W, 54)
+	if Record.best() > 0: UiKit.place(c, UiKit.label("Endless march: round %d" % Record.best(), 34, UiKit.GOLD_HI, UiKit.bold, HORIZONTAL_ALIGNMENT_CENTER), 0, y + 374, W, 52)
 	var by := h * 0.645
 	if has_save:
 		_btn(c, UiButton.make("Continue", "", true, 54), 210, by, 660, 132, func() -> void: load_run_pressed.emit())

@@ -429,6 +429,70 @@ func test_trait_effects_in_battle() -> void:
 	near(pick(run_for(r[0], 1.4), "hit")[0]["amount"], Db.UNITS["eklavya"]["ability"]["power"][0], "not on phys")
 
 
+func test_new_heroes() -> void:
+	var r := cast("shikhandi", Vector2i(2, 3), [Vector2i(2, 5), Vector2i(3, 5)])
+	ok(hit_uids(r[1]).size() == 1, "Shikhandi strikes one")
+	var s: BattleSim = make([H("shikhandi", 2, 3)], [F("danava", 2, 5), F("kumbhakarna", 3, 6)])
+	var a := unit(s, "shikhandi")
+	for id: String in ["danava", "kumbhakarna"]:
+		unit(s, id)["mana"] = 60; unit(s, id)["hp"] = 90000; unit(s, id)["max_hp"] = 90000
+		s._ability_hit(a, unit(s, id), a["ab"])
+	ok(unit(s, "danava")["mana"] == 0, "a foe's mana is emptied")
+	ok(absi(unit(s, "kumbhakarna")["mana"] - 30) <= 1, "a lord keeps half")
+	r = cast("sugriva", Vector2i(2, 3), [Vector2i(2, 4), Vector2i(2, 5), Vector2i(2, 6), Vector2i(4, 5)])
+	ok(hit_uids(r[1]).size() == 3 and pick(r[1], "status").size() == 3, "Sugriva's tree strikes the line and stuns")
+	r = cast("ghatotkacha", Vector2i(2, 3), [Vector2i(2, 4), Vector2i(5, 7), Vector2i(4, 7), Vector2i(4, 6)])
+	ok(pick(r[1], "leap").size() == 1 and hit_uids(r[1]).size() == 3, "Ghatotkacha falls on the back line")
+
+
+func test_endless() -> void:
+	for n in range(1, 400):
+		if n <= 15: ok(Db.foe_might(n).is_empty() and Db.wave(n) == Db.WAVES[n], "campaign unchanged")
+		elif n < 40:
+			var cells := {}
+			for w: Array in Db.wave(n):
+				cells[Vector2i(w[2], w[3])] = true
+				ok(Db.ENEMIES.has(w[0]) and w[1] in [1, 2, 3] and w[2] in range(6) and w[3] in range(4, 8), "wave %d" % n)
+			ok(cells.size() == Db.wave(n).size(), "no two on one cell in %d" % n)
+			ok(Db.foe_might(n)["hp"] > Db.foe_might(n - 1).get("hp", 0.0), "grows")
+		if Db.scene_number(n) < 1 or Db.scene_number(n) > 3 or Db.act_number(n) != (3 if n > 10 else Db.scene_number(n)): ok(false, "act of %d" % n)
+	ok(Db.scene_number(16) == 1 and Db.scene_number(21) == 2 and Db.scene_number(30) == 3 and Db.scene_number(31) == 1, "scenery turns")
+	var plain := make([H("nakula", 2, 3)], [F("danava", 2, 4)])
+	var s := BattleSim.new()
+	s.setup([H("nakula", 2, 3)], [F("danava", 2, 4)], [], 1, [], 3, null, {"hp": 1.0, "atk": 0.5})
+	near(unit(s, "danava")["max_hp"], unit(plain, "danava")["max_hp"] * 2.0, "might raises health")
+	near(unit(s, "danava")["atk"], unit(plain, "danava")["atk"] * 1.5, "and attack")
+	near(unit(s, "nakula")["max_hp"], unit(plain, "nakula")["max_hp"], "but not of heroes")
+	var r := new_run(12)
+	field_one(r)
+	ok(not r.march_on(), "not before the victory")
+	r.round_no = 15; r.life = 7
+	force(r, true); r.next_round()
+	ok(r.phase == RunState.Phase.OVER and not FileAccess.file_exists(r.save_path), "the campaign is won")
+	ok(r.march_on() and r.round_no == 16 and r.phase == RunState.Phase.PREP and r.life == Db.ENDLESS_LIFE and r.is_endless(), "and goes on")
+	ok(not r.march_on(), "only once")
+	r.save_run()
+	var q := new_run(3)
+	ok(q.load_run() and q.round_no == 16 and q.is_endless(), "an endless run is saved")
+	q.free()
+	var gifts := {}
+	while r.round_no < 60:
+		var at := r.round_no
+		force(r, true); r.next_round()
+		if r.phase == RunState.Phase.BLESSING: gifts[at] = "b"; r.choose_blessing(r.offered[0])
+		elif r.phase == RunState.Phase.ITEM: gifts[at] = "i"; r.choose_item(r.offered[0])
+		if r.phase != RunState.Phase.PREP or r.round_no != at + 1: ok(false, "round %d goes on" % at); break
+	ok(gifts.get(17) == "i" and gifts.get(20) == "b" and r.blessings.size() <= Db.BLESSINGS.size(), "gifts on the way %s" % [gifts])
+	var code := TeamCode.encode(r.board_pieces(), r.blessings, 15)
+	ok(TeamCode.decode(code).get("blessings", []).size() == r.blessings.size(), "its team can be sent to a friend")
+	var over: Array = []
+	r.run_over.connect(func(w: bool) -> void: over.append(w))
+	r.life = 1
+	force(r, false); r.next_round()
+	ok(over == [false] and r.phase == RunState.Phase.OVER and not r.march_on(), "a fall ends it")
+	r.free()
+
+
 func test_blessings() -> void:
 	var one := ["nakula"]
 	var fx := func(b: String, k: String) -> float: return Db.BLESSINGS[b]["effect"][k]
@@ -580,7 +644,7 @@ func test_db_consistent() -> void:
 
 func new_run(seed_ := 3) -> RunState:
 	var r := RunState.new()
-	r.save_path = "user://test_run.json"
+	r.save_path = "user://test_run_%d.json" % OS.get_process_id()
 	r.new_run(seed_)
 	return r
 
@@ -886,7 +950,7 @@ func some_team(m: RandomNumberGenerator) -> Array:
 	var out: Array = []
 	for i in m.randi_range(1, TeamCode.MAX_TEAM):
 		var c: int = cells.pop_at(m.randi_range(0, cells.size() - 1))
-		out.append({"id": Db.UNITS.keys()[m.randi_range(0, 13)], "star": m.randi_range(1, 3), "cell": Vector2i(c % 6, c / 6),
+		out.append({"id": Db.UNITS.keys()[m.randi_range(0, Db.UNITS.size() - 1)], "star": m.randi_range(1, 3), "cell": Vector2i(c % 6, c / 6),
 			"item": bag.pop_at(m.randi_range(0, bag.size() - 1)) if m.randf() < 0.4 else ""})
 	return out
 

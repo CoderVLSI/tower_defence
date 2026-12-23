@@ -342,10 +342,10 @@ func start_battle() -> BattleSim:
 		return null
 	heroes = heroes.map(func(p: Dictionary) -> Dictionary:
 		return {"id": p["id"], "star": p["star"], "cell": p["cell"], "key": p["key"], "item": p.get("item", "")})
-	var foes: Array = Db.WAVES[round_no].map(func(w: Array) -> Dictionary:
+	var foes: Array = Db.wave(round_no).map(func(w: Array) -> Dictionary:
 		return {"id": w[0], "star": w[1], "cell": Vector2i(w[2], w[3]), "key": -1})
 	var sim := BattleSim.new()
-	sim.setup(heroes, foes, blessings, _rng.randi(), astras, Db.act_number(round_no))
+	sim.setup(heroes, foes, blessings, _rng.randi(), astras, Db.act_number(round_no), null, Db.foe_might(round_no))
 	_set_phase(Phase.BATTLE)
 	return sim
 
@@ -403,12 +403,12 @@ static func streak_gold(s: int) -> int:
 func next_round() -> void:
 	if phase != Phase.RESULT or duel: return
 	var won: bool = last_result["won"]
-	if life <= 0 or (won and round_no >= Db.MAX_ROUND):
+	if life <= 0 or (won and round_no == Db.MAX_ROUND):
 		if FileAccess.file_exists(save_path): DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 		_set_phase(Phase.OVER)
 		run_over.emit(life > 0)
 		return
-	if Db.BLESSING_ROUNDS.has(round_no):
+	if Db.has_blessing(round_no):
 		offered = _three_of(Db.BLESSINGS.keys(), blessings)
 		if not offered.is_empty():
 			_set_phase(Phase.BLESSING)
@@ -420,7 +420,7 @@ func next_round() -> void:
 			_set_phase(Phase.ASTRA)
 			astra_offered.emit(offered.duplicate())
 			return
-	if Db.ITEM_ROUNDS.has(round_no):
+	if Db.has_item(round_no):
 		offered = _three_of(Db.ITEMS.keys(), held_items())
 		if not offered.is_empty():
 			_set_phase(Phase.ITEM)
@@ -465,8 +465,20 @@ func choose_blessing(id: String) -> void:
 	_begin_prep()
 
 
-func _begin_prep() -> void:
-	round_no = mini(round_no + 1, Db.MAX_ROUND)      # a lost final round is fought again
+## After the victory over Ravana the same heroes may march on, against a host that grows without end.
+func march_on() -> bool:
+	if phase != Phase.OVER or round_no != Db.MAX_ROUND or life <= 0: return false
+	life = maxi(life, Db.ENDLESS_LIFE)
+	_begin_prep(true)
+	return true
+
+
+func is_endless() -> bool:
+	return round_no > Db.MAX_ROUND
+
+
+func _begin_prep(onward := false) -> void:
+	if onward or round_no != Db.MAX_ROUND: round_no += 1      # a lost final round is fought again
 	_gain_xp(Db.XP_PER_ROUND)
 	free_rerolls = _effect("free_rerolls")
 	_roll_shop(shop_locked)
@@ -553,7 +565,7 @@ func _read_save() -> Dictionary:
 	var d: Dictionary = json.data
 	var out := {}
 	if _int(d, "version", 0, 1 << 30) != SAVE_VERSION: return {}
-	for f: Array in [["round", 1, Db.MAX_ROUND], ["gold", 0, 1000000], ["life", 1, 1000000], ["level", 1, Db.MAX_LEVEL],
+	for f: Array in [["round", 1, 1000000], ["gold", 0, 1000000], ["life", 1, 1000000], ["level", 1, Db.MAX_LEVEL],
 			["xp", 0, 1000000], ["streak", -10000, 10000], ["free_rerolls", 0, 1000]]:
 		var v := _int(d, f[0], f[1], f[2])
 		if v == BAD: return {}

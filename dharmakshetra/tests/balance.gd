@@ -6,6 +6,7 @@ extends SceneTree
 ## Prints a table; `raw=1` prints one JSON line instead, to add up parallel processes.
 
 var args := {"bot": "sensible", "from": "1", "runs": "40", "arena": "0", "size": "5", "raw": "0", "secs": "50", "astras": "1"}
+var ends: Array = []                      # endless=1: the round in which each march ended
 var rnd := RandomNumberGenerator.new()
 var stats := {"runs": 0, "wins": 0, "death": {}, "round": {}, "hero": {}, "trait": {}, "bless": {}, "astra": {}, "dur": {}, "level": {}, "life": {}}
 
@@ -22,6 +23,7 @@ func _initialize() -> void:
 			if Time.get_ticks_msec() - t0 > 1000 * int(args["secs"]): break
 		if args["raw"] == "1": print("RAW ", JSON.stringify(stats))
 		else: report()
+		if not ends.is_empty(): ends.sort(); print("ENDLESS ", JSON.stringify(ends))
 	quit()
 
 
@@ -33,7 +35,7 @@ func play(seed_: int, random: bool) -> void:
 	run.save_path = "user://balance_unused_%d.json" % OS.get_process_id()
 	run.new_run(seed_)
 	var tries := 0
-	while run.phase != RunState.Phase.OVER:
+	while run.phase != RunState.Phase.OVER or (args.get("endless", "0") == "1" and run.march_on()):
 		if random: prep_random(run)
 		else: prep_sensible(run)
 		var round_no := run.round_no
@@ -70,7 +72,9 @@ func play(seed_: int, random: bool) -> void:
 		elif run.phase == RunState.Phase.ITEM:
 			run.choose_item(run.offered[rnd.randi_range(0, run.offered.size() - 1)])
 			hand_out(run)
-		if run.phase == RunState.Phase.OVER:
+		if run.phase == RunState.Phase.OVER and run.is_endless():
+			ends.append(round_no)
+		elif run.phase == RunState.Phase.OVER:
 			var win := run.life > 0
 			stats["runs"] += 1
 			stats["wins"] += int(win)

@@ -53,6 +53,7 @@ var _to := Vector3.ZERO
 var _move_t := 0.0
 var _move_dur := 0.0
 var _arc := 0.0
+var _swell := 0.0                 # how much larger the unit grows in the middle of a leap
 var _idle_wait := 0.0
 var _flash := 0.0
 var _glow := 0.0
@@ -180,8 +181,9 @@ func walk(p: Vector3, dur: float) -> void:
 	slide(p, dur); face(p); walk_done = false
 	if _clip != "walk": play("walk", 0.0 if _ap == null or not _ap.has_animation("walk") else _ap.get_animation("walk").length / 1.5)
 
-func leap(p: Vector3, dur: float) -> void:
+func leap(p: Vector3, dur: float, swell := 0.0) -> void:
 	slide(p, dur); face(p); walk_done = true
+	_swell = swell
 	_arc = clampf(_from.distance_to(p) * 0.35, 0.9, 1.9)
 	if _clip != "cast": play("cast", dur)
 
@@ -261,8 +263,9 @@ func tick(dt: float, clip_speed: float) -> void:
 		var e := k if not walk_done else k * k * (3.0 - 2.0 * k)
 		position = _from.lerp(_to, e)
 		if _arc > 0.0: position.y = _to.y + sin(k * PI) * _arc
+		if _swell > 0.0: _model.scale = Vector3.ONE * base_scale * (1.0 + _swell * sin(sqrt(k) * PI))
 		if k >= 1.0:
-			_move_dur = 0.0; _arc = 0.0; position = _to; _idle_wait = 0.1
+			_move_dur = 0.0; _arc = 0.0; _swell = 0.0; position = _to; _idle_wait = 0.1
 	elif not walk_done:
 		_idle_wait -= dt
 		if _idle_wait <= 0.0:

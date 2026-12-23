@@ -130,6 +130,7 @@ func scene_tall() -> void:
 ## Every ability once, for looking at effects.
 func scene_fx() -> void: await casts(["angada", "nila", "abhimanyu", "ashwatthama", "bhima", "drona"])
 func scene_fx2() -> void: await casts(["arjuna", "karna", "bhishma", "agastya", "jambavan", "nakula"])
+func scene_fx3() -> void: await casts(["shikhandi", "sugriva", "ghatotkacha"])
 
 ## Every divine astra: as it is invoked and just after it lands.
 func scene_astra() -> void: await astras(["brahmastra", "pashupatastra", "narayanastra", "varunastra"])
@@ -163,6 +164,9 @@ func casts(ids: Array) -> void:
 			if seen[0]:
 				await secs(wait + (0.14 if id != "abhimanyu" else 0.5)); break
 		await shot("fx_" + id)
+		if board._spot_t >= 0.0:
+			while board._spot_t >= 0.0: await process_frame
+			await shot("fx_%s_after" % id)
 
 func scene_leak() -> void:
 	board.speed = 2.0; Engine.max_fps = 0
