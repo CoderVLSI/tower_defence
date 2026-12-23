@@ -4,6 +4,8 @@ extends RefCounted
 
 const BLESSING_ICON := {"ganesha": "modak", "lakshmi": "lotus", "saraswati": "veena", "hanuman": "gada", "durga": "lion",
 	"shiva": "trident", "vishnu": "conch", "surya": "sun", "vayu": "wind", "kartikeya": "feather"}
+const ASTRA_ICON := {"brahmastra": "blaze", "pashupatastra": "trident", "narayanastra": "volley", "varunastra": "wave",
+	"vayavyastra": "wind", "sammohanastra": "moon", "prajnastra": "lamp", "garudastra": "wings"}
 const TRAIT_ICON := {"pandava": "wheel", "kuru": "parasol", "vana": "leaf", "vanara": "mountain", "yoddha": "sword",
 	"dhanurdhara": "bow", "gadadhara": "mace", "astradhari": "astra"}
 
@@ -30,6 +32,12 @@ static func draw(ci: CanvasItem, icon: String, centre: Vector2, radius: float, c
 		"sword": _sword(p, col, col2)
 		"bow": _bow(p, col)
 		"astra": _astra(p, col, col2)
+		"blaze": _blaze(p, col, col2)
+		"volley": _volley(p, col, col2)
+		"wave": _wave(p, col, col2)
+		"moon": _moon(p, col, col2)
+		"lamp": _lamp(p, col, col2)
+		"wings": _wings(p, col, col2)
 		"coin": _coin(p)
 		"flame": _flame(p)
 		"lock", "unlock": _lock(p, col, icon == "lock")
@@ -43,6 +51,49 @@ static func draw(ci: CanvasItem, icon: String, centre: Vector2, radius: float, c
 		"hourglass": _hourglass(p, col)
 		"heart": p.poly(UiPen.mirror(UiPen.bez([v(0, -0.45), v(0.25, -0.95), v(0.95, -0.75), v(0.85, -0.1), v(0.75, 0.35), v(0.3, 0.6), v(0, 0.85)])), col)
 		"diamond": p.poly([v(0, -1), v(0.8, 0), v(0, 1), v(-0.8, 0)], col)
+
+## An arrow falling out of a crown of fire.
+static func _blaze(p: UiPen, col: Color, col2: Color) -> void:
+	for i in 7:
+		var a := (i - 3) * 0.42
+		p.poly(UiPen.petal(v(0, 0.30), a, 1.28 - absf(a) * 0.30, 0.20), col2.lerp(col, 0.15 if i % 2 == 0 else 0.5))
+	p.line([v(0, -0.62), v(0, 0.55)], 0.13, UiKit.IVORY)
+	p.poly([v(-0.30, 0.42), v(0.30, 0.42), v(0, 0.98)], UiKit.IVORY)
+
+## Arrows raining down.
+static func _volley(p: UiPen, col: Color, col2: Color) -> void:
+	for a: Array in [[-0.62, -0.30, col2], [0.62, -0.30, col2], [-0.32, 0.02, col], [0.32, 0.02, col], [0.0, 0.34, UiKit.IVORY]]:
+		var x: float = a[0]; var y: float = a[1]; var c: Color = a[2]
+		p.line([v(x, y - 0.62), v(x, y + 0.36)], 0.09, c)
+		p.poly([v(x - 0.17, y + 0.28), v(x + 0.17, y + 0.28), v(x, y + 0.64)], c)
+		for s in [-1.0, 1.0]: p.line([v(x, y - 0.44), v(x + 0.14 * s, y - 0.62)], 0.06, c)
+
+static func _wave(p: UiPen, col: Color, col2: Color) -> void:
+	p.poly(UiPen.bez([v(-0.98, 0.62), v(-0.80, -0.30), v(-0.30, -0.85), v(0.28, -0.74), v(0.78, -0.62), v(0.92, -0.18), v(0.62, 0.02), v(0.66, -0.26), v(0.36, -0.42), v(0.12, -0.24),
+		v(-0.16, 0.0), v(0.02, 0.44), v(0.98, 0.62)]), col)
+	for y in [0.0, 0.26]: p.line(UiPen.bez([v(-0.94, 0.70 + y), v(-0.62, 0.52 + y), v(-0.40, 0.88 + y), v(-0.04, 0.70 + y), v(0.30, 0.52 + y), v(0.56, 0.88 + y), v(0.94, 0.70 + y)]), 0.09, col2.lerp(col, 0.4))
+	for d: Vector2 in [v(0.90, -0.52), v(0.70, -0.86)]: p.dot(d, 0.08, col)
+
+static func _moon(p: UiPen, col: Color, _col2: Color) -> void:
+	p.poly(UiPen.bez([v(0.18, -0.90), v(-0.50, -0.86), v(-0.92, -0.42), v(-0.88, 0.10), v(-0.84, 0.62), v(-0.34, 0.94), v(0.16, 0.88), v(0.46, 0.84), v(0.68, 0.66), v(0.80, 0.44),
+		v(0.30, 0.56), v(-0.22, 0.34), v(-0.28, -0.16), v(-0.32, -0.52), v(-0.12, -0.78), v(0.18, -0.90)]), col)
+	for s: Array in [[0.38, -0.20, 0.26], [0.78, -0.56, 0.17], [0.76, 0.08, 0.13]]:
+		var o := PackedVector2Array()
+		for i in 8: o.append(v(s[0], s[1]) + Vector2.from_angle(TAU * i / 8 - PI / 2) * float(s[2]) * (1.0 if i % 2 == 0 else 0.36))
+		p.poly(o, UiKit.IVORY)
+
+static func _lamp(p: UiPen, col: Color, col2: Color) -> void:
+	for i in 5: p.line([v(0, -0.28) + Vector2.from_angle(-PI / 2 + (i - 2) * 0.62) * 0.66, v(0, -0.28) + Vector2.from_angle(-PI / 2 + (i - 2) * 0.62) * 0.84], 0.07, col)
+	p.poly(UiPen.mirror(UiPen.bez([v(0, -0.80), v(0.10, -0.52), v(0.34, -0.34), v(0.30, -0.02), v(0.26, 0.18), v(0.12, 0.24), v(0, 0.24)])), UiKit.IVORY)
+	p.poly(UiPen.mirror(UiPen.bez([v(0, 0.22), v(0.40, 0.30), v(0.66, 0.22), v(0.92, 0.06), v(0.86, 0.58), v(0.46, 0.82), v(0, 0.82)])), col)
+	p.line([v(-0.36, 0.92), v(0.36, 0.92)], 0.12, col2.lerp(col, 0.4))
+
+static func _wings(p: UiPen, col: Color, col2: Color) -> void:
+	for s in [-1.0, 1.0]:
+		for i in 6:
+			var t := i / 5.0
+			p.poly(UiPen.petal(v(0.10 * s, 0.34 - t * 0.34), s * (2.05 - t * 1.32), 0.62 + 0.42 * sin(t * PI * 0.62 + 0.35), 0.17), col.lerp(col2, 0.45 * (i % 2)))
+	p.poly(UiPen.mirror(UiPen.bez([v(0, -0.62), v(0.22, -0.40), v(0.22, 0.10), v(0.14, 0.40), v(0.10, 0.60), v(0.06, 0.74), v(0, 0.86)])), UiKit.IVORY)
 
 static func _lotus(p: UiPen, col: Color, col2: Color) -> void:
 	var b := v(0, 0.62)

@@ -131,6 +131,23 @@ func scene_tall() -> void:
 func scene_fx() -> void: await casts(["angada", "nila", "abhimanyu", "ashwatthama", "bhima", "drona"])
 func scene_fx2() -> void: await casts(["arjuna", "karna", "bhishma", "agastya", "jambavan", "nakula"])
 
+## Every divine astra: as it is invoked and just after it lands.
+func scene_astra() -> void: await astras(["brahmastra", "pashupatastra", "narayanastra", "varunastra"])
+func scene_astra2() -> void: await astras(["vayavyastra", "sammohanastra", "prajnastra", "garudastra"])
+
+func astras(ids: Array) -> void:
+	for id: String in ids:
+		stage(9, TEAM, BENCH); run.astras = [id]; await secs(0.3)
+		var sim: Object = run.start_battle()
+		for u: Dictionary in sim.units.values(): u.hp = int(u.max_hp * 0.6) if u.team == 0 else u.hp
+		board.play_battle(sim)
+		while not sim.invoke(id) and not sim.finished: await process_frame
+		await secs(0.55); await shot("astra_%s_0" % id)
+		while not sim._falling.is_empty(): await process_frame
+		await secs(0.12); await shot("astra_%s_1" % id)
+		await secs(0.35); await shot("astra_%s_2" % id)
+		board._stop_battle()
+
 func casts(ids: Array) -> void:
 	for id: String in ids:
 		stage(8, [[id, 2, 2, 3], ["angada", 1, 3, 3], ["eklavya", 1, 1, 2]], [], ["surya", "vishnu"]); await secs(0.3)

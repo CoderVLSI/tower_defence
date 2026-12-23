@@ -3,7 +3,7 @@ Portrait (1080x1920) 3D auto battler. Godot 4.5, GDScript with static types, gl_
 Models are written in Bob (`bob spec`, `bob spec rig`), source in `art/`, GLBs in `assets/`.
 
 **Tone.** Respectful epic: heroes of the Mahabharata and Ramayana against asuras. Deities are never units, never sold,
-never damaged, never drawn as caricature; they appear only as Blessings (symbols/emblems, not figures). Fallen heroes
+never damaged, never drawn as caricature; they appear only through Blessings and divine Astras (symbols/emblems, not figures). Fallen heroes
 "withdraw in light"; no blood. Never put sacred symbols (Om, deity emblems) on the ground, feet or on enemies.
 
 **Ownership.** Edit only files you own. Do not run git. Do not change Db keys or the signatures below; tell the lead instead.
@@ -18,7 +18,7 @@ Clips exactly: idle, walk, attack, cast, victory, defeat (reference `art/units/n
 `ModelLoader.load_model(path)` (may return null: fall back to a coloured capsule). View scales by Db `scale` for enemies.
 
 ## Sim: `scripts/core/battle_sim.gd` (`class_name BattleSim extends RefCounted`), deterministic, no nodes
-- `func setup(heroes: Array, foes: Array, blessings: Array, seed_: int) -> void`; heroes/foes = `[{id:String, star:int, cell:Vector2i, key:int}]` (`key` is passed through; -1 for foes)
+- `func setup(heroes: Array, foes: Array, blessings: Array, seed_: int, astras: Array = [], act := 1) -> void`; heroes/foes = `[{id:String, star:int, cell:Vector2i, key:int}]` (`key` is passed through; -1 for foes)
 - `var units: Dictionary` uid:int -> `{uid,key,id,team(0 hero,1 foe),star,cell,hp,max_hp,shield,mana,max_mana,alive,target}`
 - `func step(dt: float) -> Array` advances (internally fixed 0.05 s ticks) and returns the events since the last call, in order
 - `var finished: bool`, `var winner: int` (0/1), `var time: float`; hard stop 40 s: foes win
@@ -26,14 +26,16 @@ Clips exactly: idle, walk, attack, cast, victory, defeat (reference `art/units/n
   `move {uid,from,to,dur}` `attack {uid,target,dur,ranged}` (windup; view plays the clip) `projectile {uid,target,dur,kind}` (hit follows after dur)
   `hit {uid,target,amount,kind,crit}` (kind phys|astra|burn) `cast {uid,target,shape,cells:Array[Vector2i],dur}` `leap {uid,from,to,dur}`
   `heal {target,amount}` `shield {target,amount}` `status {target,status:"stun"|"slow"|"burn",dur}` `summon {uid}` `revive {uid}` `defeat {uid}` `end {winner}`
+  `astra {id,cells,dur}` (invoked; falls after dur) `astra_land {id,cells}` (its hits, with uid 0, follow) `cleanse {target}` (burn, slow and stun end)
+- Divine astras (`Db.ASTRAS`): `invoke(id)->bool` between two steps, `can_invoke(id)`, `astra_charge()` 0..1, `astras`, `spent`. Each once per battle, the first after `ASTRA_GATHER` s, then `ASTRA_REST` s apart. Every astra held gives foes `Db.ASTRA_FOE_HP` more health
 
 ## Run: `scripts/core/run_state.gd` (`class_name RunState extends Node`)
-Signals: `changed` (anything the HUD shows), `shop_changed`, `roster_changed` (board/bench), `phase_changed(phase:int)`, `merged(piece:Dictionary)`, `blessing_offered(ids:Array)`, `message(text:String)`, `run_over(won:bool)`
-`enum Phase {PREP, BATTLE, RESULT, BLESSING, OVER}`
-Vars: `phase, round_no, gold, life, level, xp, shop:Array` (id or ""), `shop_locked:bool`, `blessings:Array`, `pieces:Dictionary` key:int -> `{key,id,star,cell:Vector2i}` or bench `{key,id,star,slot:int}` (board pieces have slot=-1; bench pieces cell=Vector2i(-1,-1)), `streak:int`, `last_result:Dictionary {won,damage,gold:{base,interest,streak,blessing,total}}`
+Signals: `changed` (anything the HUD shows), `shop_changed`, `roster_changed` (board/bench), `phase_changed(phase:int)`, `merged(piece:Dictionary)`, `blessing_offered(ids:Array)`, `astra_offered(ids:Array)`, `message(text:String)`, `run_over(won:bool)`
+`enum Phase {PREP, BATTLE, RESULT, BLESSING, OVER, ASTRA}`
+Vars: `phase, round_no, gold, life, level, xp, shop:Array` (id or ""), `shop_locked:bool`, `blessings:Array`, `astras:Array`, `pieces:Dictionary` key:int -> `{key,id,star,cell:Vector2i}` or bench `{key,id,star,slot:int}` (board pieces have slot=-1; bench pieces cell=Vector2i(-1,-1)), `streak:int`, `last_result:Dictionary {won,damage,gold:{base,interest,streak,blessing,total}}`
 Funcs: `new_run(seed_:int=0)`, `buy(slot:int)->bool` (first free bench slot; auto-merges 3 of a kind), `sell(key)->bool`, `reroll()->bool`, `buy_xp()->bool`, `toggle_lock()`,
 `move_piece(key, to_cell:Vector2i, to_slot:int)->bool` (one of them valid, the other (-1,-1)/-1; swaps when occupied; enforces rows 0..3 and team size), `team_size()->int`, `board_pieces()->Array`, `active_traits()->Array [{id,count,tier,next}]` sorted active first,
-`start_battle()->BattleSim` (PREP only, needs 1+ board piece; else null), `finish_battle(sim)` (-> RESULT), `next_round()` (RESULT -> BLESSING or PREP), `choose_blessing(id)` (-> PREP), `save_run()/load_run()->bool/has_save()->bool` (user://run.json, PREP only)
+`start_battle()->BattleSim` (PREP only, needs 1+ board piece; else null), `finish_battle(sim)` (-> RESULT), `next_round()` (RESULT -> BLESSING, ASTRA or PREP), `choose_blessing(id)`, `choose_astra(id)` (-> PREP), `save_run()/load_run()->bool/has_save()->bool` (user://run.json, PREP only)
 
 ## View: `scripts/view/` (3D)
 `BoardView extends Node3D` (`board_view.gd`): `func bind(run: RunState)`, `func play_battle(sim: BattleSim)` (drives sim.step each frame; emits `battle_done(sim)` after ~1.5 s of victory/defeat), `var speed: float` (1/2), `signal battle_done(sim)`, `signal piece_tapped(piece: Dictionary)`, `signal piece_drag(piece: Dictionary, active: bool)`, `func set_act(round_no:int)`, `signal sell_dropped(key:int)`; `var sell_rect: Rect2` (screen-space rect where dropping a dragged piece sells it, set by UI), `func screen_blocked(pos: Vector2)->bool` via `var ui_blocker: Callable`.
@@ -41,7 +43,7 @@ Owns camera, lights, environment, unit views, health bars, VFX, damage numbers, 
 Emits `signal sfx(name: String)` for sounds.
 
 ## UI: `scripts/ui/` (Control)
-`Hud extends CanvasLayer` (`hud.gd`): `func bind(run: RunState, board: BoardView)`, signals `start_pressed`, `continue_pressed`, `blessing_chosen(id)`, `restart_pressed`, `speed_toggled(speed)`, `sfx(name)`. Built in code. `func show_title(has_save: bool)` with signals `new_run_pressed`, `load_run_pressed`.
+`Hud extends CanvasLayer` (`hud.gd`): `func bind(run: RunState, board: BoardView)`, signals `start_pressed`, `continue_pressed`, `blessing_chosen(id)`, `astra_chosen(id)`, `astra_invoked(id)` (main then calls `sim.invoke` and `hud.announce(id)`), `restart_pressed`, `speed_toggled(speed)`, `sfx(name)`. Built in code. `func show_title(has_save: bool)` with signals `new_run_pressed`, `load_run_pressed`.
 Layout: top 240 px = round/act, life, traits row; bottom 560 px = gold/level/XP, shop cards, buttons. The board and bench must stay visible between y=240 and y=1360.
 Fonts in `assets/fonts` (OFL).
 
@@ -49,7 +51,7 @@ Fonts in `assets/fonts` (OFL).
 `board.glb` (6x8 cell platform, top at y=0, centred on origin, thin border; bench ledge centred at z=5.0, 7.4 x 1.1), and per act a backdrop that surrounds it (nothing taller than 0.3 m inside x -4.2..4.2, z -4.6..6.2): `act1.glb` Dandaka forest, `act2.glb` Kurukshetra (tents, banners, chariots), `act3.glb` Lanka shore (golden city, sea, bridge stones). Baked lights/cameras get stripped by ModelLoader.
 
 ## Audio: `assets/audio/<name>.wav|ogg`
-sfx: tap buy sell reroll level_up merge drag drop deny battle_start swing hit_blade hit_mace arrow astra fire stun heal shield defeat victory lose blessing coin. voice: `play("vo_<line>")`, `narrate([lines], delay)`, `language` ("hi", "en", ""). ambience: `ambience("amb_act1")`. music: music_title (menu), music_prep, music_battle, music_boss (loops), jingle none.
+sfx: tap buy sell reroll level_up merge drag drop deny battle_start swing hit_blade hit_mace arrow astra fire stun heal shield defeat victory lose blessing coin astra_call astra_<id>. voice: `play("vo_<line>")`, `narrate([lines], delay)`, `language` ("hi", "en", ""). ambience: `ambience("amb_act1")`. music: music_title (menu), music_prep, music_battle, music_boss (loops), jingle none.
 `Sfx` (`scripts/core/sfx.gd`, `class_name Sfx extends Node`): `func play(name:String)`, `func music(name:String)`, `var muted:bool`; missing files are ignored silently.
 
 ## Checks

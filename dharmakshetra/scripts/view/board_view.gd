@@ -58,6 +58,8 @@ var _cam_pos := Vector3.ZERO
 var _cam_basis := Basis.IDENTITY
 var _cam_size := Vector2.ZERO
 var _shake := 0.0
+var _dusk := 0.0                     # 1 = the field darkens while a divine astra falls
+var _dusk_to := 0.0
 var _push := 0.0
 var _push_to := 0.0
 var _time := 0.0
@@ -211,6 +213,15 @@ func _fit_camera() -> void:
 		_cam_basis = b; _cam_pos = u * ((lo + hi) * 0.5) - f * best
 	camera.transform = Transform3D(_cam_basis, _cam_pos)
 	if _act >= 0: _set_fog()
+
+func _tick_dusk(dt: float) -> void:
+	if _dusk == _dusk_to or _act < 0: return
+	_dusk = move_toward(_dusk, _dusk_to, dt * (4.0 if _dusk_to > _dusk else 1.6))
+	var l: Dictionary = LOOKS[_act]
+	_key.light_energy = l["key_e"] * (1.0 - 0.72 * _dusk)
+	_env.ambient_light_energy = l["amb_e"] * (1.0 - 0.45 * _dusk)
+	_env.background_color = (l["fog"] as Color).darkened(0.5 * _dusk)
+	_env.fog_light_color = _env.background_color
 
 func shake(amount: float) -> void:
 	_shake = minf(maxf(_shake, amount), 1.0)
@@ -368,7 +379,7 @@ func _adopt(uid: int, u: Dictionary, v: UnitView) -> void:
 	v.set_vitals(u["hp"], u["max_hp"], u["shield"], u["mana"], u["max_mana"])
 
 func _stop_battle() -> void:
-	_sim = null; _outro = -1.0; _wait = 0.0
+	_sim = null; _outro = -1.0; _wait = 0.0; _dusk_to = 0.0
 	_by_uid.clear(); _later.clear()
 
 func _process(delta: float) -> void:
@@ -390,6 +401,7 @@ func _process(delta: float) -> void:
 	vfx.tick(udt)
 	_tick_drag(dt)
 	_tick_camera(dt)
+	_tick_dusk(udt)
 	_tick_curtain(dt)
 	for f: Array in _flicker:
 		var k := 0.8 + 0.2 * sin(_time * 7.0 + float(f[3])) + 0.12 * sin(_time * 17.3 + float(f[3]))
@@ -441,7 +453,7 @@ func _tick_battle(dt: float, sdt: float) -> void:
 
 func _finish(winner: int) -> void:
 	if _outro >= 0.0: return
-	_outro = OUTRO; _push_to = 0.4
+	_outro = OUTRO; _push_to = 0.4; _dusk_to = 0.0
 	for uid: int in _by_uid:
 		var v: UnitView = _by_uid[uid]
 		v.cast_glow(false)
@@ -523,7 +535,109 @@ func _on_event(ev: Dictionary) -> void:
 			if v:
 				v.fall()
 				sfx.emit("defeat")
+		"astra": _on_astra(ev)
+		"astra_land": _land_astra(ev)
+		"cleanse":
+			var v: UnitView = _by_uid.get(ev["target"])
+			if v: v.status("clear", 0.0)
 		"end": _finish(ev["winner"])
+
+## A divine astra is invoked: the field darkens and power gathers where it will fall.
+func _on_astra(ev: Dictionary) -> void:
+	var id: String = ev["id"]; var a: Dictionary = Db.ASTRAS[id]; var c: Color = a["color"]; var dur: float = ev["dur"]
+	_dusk_to = 1.0
+	sfx.emit("astra_call")
+	var spots: Array = _middle(ev["cells"]) if a["aim"] == "cluster" else ev["cells"]
+	var r: float = {"mightiest": 1.0, "cluster": float(a.get("radius", 1.0)) + 0.45}.get(a["aim"], 0.55)
+	for i in mini(spots.size(), 12):
+		var p := cell_to_world(spots[i])
+		vfx.ground(BoardVfx.CIRCLE, p, r, dur + 0.1, c.lightened(0.15), 1.1)
+		if i < 5: vfx.burst("motes", p + Vector3(0, 0.1, 0), c.lightened(0.3), r * 0.5, speed)
+	match id:
+		"brahmastra":
+			var o := _foe_near(spots)
+			if o: vfx.shoot(o.position + Vector3(0.6, 11.0, -3.0), o, dur, Color("ffd070"), false, 3.4)
+		"narayanastra":
+			var n := 0
+			for v: UnitView in _by_uid.values():
+				if not v.foe or v.falling: continue
+				for k in 2:
+					if n >= 14: break
+					vfx.shoot(v.position + Vector3(sin(n * 2.4) * 2.2, 8.0 + (n % 3) * 1.6, -1.0 + cos(n * 1.7) * 1.8), v, dur * (0.86 + 0.07 * (n % 3)), c.lightened(0.35), true, 1.9)
+					n += 1
+
+func _foe_near(cells: Array) -> UnitView:
+	if cells.is_empty(): return null
+	var best: UnitView = null
+	for v: UnitView in _by_uid.values():
+		if v.foe and not v.falling and (best == null or v.position.distance_squared_to(cell_to_world(cells[0])) < best.position.distance_squared_to(cell_to_world(cells[0]))): best = v
+	return best
+
+func _land_astra(ev: Dictionary) -> void:
+	var id: String = ev["id"]; var cells: Array = ev["cells"]; var c: Color = Db.ASTRAS[id]["color"]
+	_dusk_to = 0.0
+	sfx.emit("astra_" + id)
+	var spots: Array[Vector3] = []
+	for cell: Vector2i in cells: spots.append(cell_to_world(cell))
+	var m := Vector3.ZERO
+	for p in spots: m += p / spots.size()
+	match id:
+		"brahmastra":
+			vfx.spawn(BoardVfx.PILLAR, m, 0.75, 1.1, Color("ffd27a"), 1.6)
+			vfx.spawn(BoardVfx.PILLAR, m, 0.4, 0.8, Color("fff3d0"), 1.6)
+			vfx.spawn(BoardVfx.GLOW, m + Vector3(0, 0.7, 0), 3.0, 0.6, Color("ffb040"), 1.4)
+			vfx.spawn(BoardVfx.STAR, m + Vector3(0, 0.8, 0), 2.6, 0.45, Color("ffe2a0"), 1.4)
+			vfx.ground(BoardVfx.DISC, m, 2.4, 1.0, BoardVfx.FIRE, 1.6)
+			vfx.ground(BoardVfx.SHOCK, m, 3.4, 0.8, Color("ffc24a"), 2.0)
+			vfx.ground(BoardVfx.SHOCK, m, 2.2, 0.7, Color("fff0c0"), 1.6, 0.12)
+			for i in 4: vfx.burst("flame", m + Vector3(cos(i * 1.57) * 0.6, 0.2, sin(i * 1.57) * 0.6), BoardVfx.FIRE, 0.4, speed)
+			for i in 3: vfx.burst("spark", m + Vector3(0, 0.4 + i * 0.4, 0), Color("ffe0a0"), 0.3, speed)
+			shake(1.0)
+		"pashupatastra":
+			vfx.ground(BoardVfx.DISC, m, 2.6, 1.2, Color("3a2690"), 2.2)
+			vfx.spawn(BoardVfx.BUBBLE, m + Vector3(0, 0.3, 0), 1.9, 0.8, c, 1.3)
+			vfx.spawn(BoardVfx.PILLAR, m, 1.3, 1.2, c, 1.1)
+			vfx.spawn(BoardVfx.PILLAR, m, 0.55, 1.0, Color("e4dcff"), 1.3)
+			for i in 3: vfx.ground(BoardVfx.SHOCK, m, 2.2 + i * 0.7, 0.8, c.lightened(0.2 * i), 2.0, i * 0.14)
+			for i in 4:
+				var q := m + Vector3(cos(i * 1.57 + 0.4), 0.2, sin(i * 1.57 + 0.4)) * Vector3(1.1, 1, 1.1)
+				vfx.burst("ash", q, Color(0.16, 0.08, 0.34, 0.9), 0.5, speed)
+				vfx.burst("spark", q + Vector3(0, 0.3, 0), c.lightened(0.3), 0.3, speed)
+			shake(1.0)
+		"narayanastra":
+			for i in spots.size():
+				vfx.ground(BoardVfx.SHOCK, spots[i], 1.0, 0.5, c.lightened(0.2), 1.6, (i % 4) * 0.05)
+				vfx.spawn(BoardVfx.STAR, spots[i] + Vector3(0, 0.6, 0), 0.9, 0.35, Color("cfe0ff"), 1.3, (i % 4) * 0.05)
+				if i < 6: vfx.burst("spark", spots[i] + Vector3(0, 0.5, 0), Color("bcd4ff"), 0.2, speed)
+			vfx.ground(BoardVfx.DISC, m, 3.6, 0.7, c, 0.8)
+			shake(0.8)
+		"varunastra":
+			for i in 3: vfx.ground(BoardVfx.WATER, m, 4.6 - i * 1.1, 1.5, [Color("2a8fd0"), Color("5cc4f0"), Color("bff0ff")][i], 1.7 - i * 0.3, i * 0.16)
+			for i in 7:
+				var q := m + Vector3(cos(i * 0.9), 0.05, sin(i * 0.9)) * Vector3(0.9 + 0.35 * i, 1, 0.5 + 0.22 * i)
+				vfx.burst("splash", q, Color("9fe2ff"), 0.6, speed)
+			shake(0.7)
+		"vayavyastra":
+			for i in 2: vfx.ground(BoardVfx.SHOCK, m, 4.4 - i * 1.2, 0.8, Color("d8fff6"), 0.9, i * 0.2)
+			for i in 6:             # gusts racing up the field
+				var x := -2.6 + i * 1.05
+				vfx.strip(Vector3(x, 0, 3.4), Vector3(x + 0.5, 0, -3.6), 0.38, 0.7 + 0.08 * (i % 3), Color(0.80, 1.0, 0.95, 0.55))
+			for i in 7: vfx.burst("dust", Vector3(-3.0 + i, 0.3, m.z + 0.8 * sin(i * 2.1)), Color(0.82, 0.95, 0.90, 0.6), 0.5, speed)
+			for i in mini(spots.size(), 8): vfx.spawn(BoardVfx.PILLAR, spots[i], 0.45, 0.8, c, 0.7, 0.1 + (i % 3) * 0.06)
+			shake(0.6)
+		"sammohanastra":
+			vfx.ground(BoardVfx.DISC, m, 4.2, 1.6, c, 1.0)
+			vfx.ground(BoardVfx.SHOCK, m, 4.0, 1.2, c.lightened(0.3), 1.0)
+			for i in spots.size():
+				vfx.spawn(BoardVfx.BUBBLE, spots[i] + Vector3(0, 0.5, 0), 0.6, 1.3, c.lightened(0.2), 0.8, (i % 4) * 0.06)
+				if i < 7: vfx.burst("motes", spots[i] + Vector3(0, 0.8, 0), Color("e6b8ff"), 0.35, speed)
+		"prajnastra", "garudastra":
+			vfx.ground(BoardVfx.SHOCK, m, 3.6, 1.0, c, 1.4)
+			vfx.ground(BoardVfx.DISC, m, 3.2, 1.2, c, 0.8)
+			for i in mini(spots.size(), 9):
+				vfx.spawn(BoardVfx.PILLAR, spots[i], 0.42, 1.2, c, 0.9, i * 0.04)
+				if i < 7: vfx.burst("motes", spots[i] + Vector3(0, 0.3, 0), c.lightened(0.3), 0.3, speed)
+			if id == "garudastra": vfx.spawn(BoardVfx.STAR, m + Vector3(0, 1.4, 0), 3.0, 0.6, Color("ffd890"), 0.8)
 
 func _on_projectile(ev: Dictionary) -> void:
 	var v: UnitView = _by_uid.get(ev["uid"]); var o: UnitView = _by_uid.get(ev["target"])

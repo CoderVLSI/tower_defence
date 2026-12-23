@@ -448,6 +448,116 @@ func test_blessings() -> void:
 		for k: String in Db.BLESSINGS[b]["effect"]: ok(known.has(k), "%s effect %s" % [b, k])
 
 
+# ---------------------------------------------------------------- divine astras
+
+## A nagasura, two danavas and Kumbhakarna as dummies against two heroes who do nothing.
+func sky(id: String, act := 1, bl: Array = []) -> BattleSim:
+	var s := BattleSim.new()
+	s.setup([H("nakula", 1, 0), H("bhima", 4, 0)], [F("danava", 2, 6), F("danava", 3, 6), F("nagasura", 0, 7), F("kumbhakarna", 5, 7)], bl, 7, [id], act)
+	for u: Dictionary in s.units.values(): dummy(u, 20000 if u["id"] == "kumbhakarna" else 10000)
+	run_for(s, BattleSim.ASTRA_GATHER)
+	return s
+
+
+func struck(ev: Array, u: Dictionary) -> int:
+	var n := 0
+	for e: Dictionary in pick(ev, "hit"):
+		if e["target"] == u["uid"] and e["kind"] == "astra": n += e["amount"]
+	return n
+
+
+func test_astra_timing() -> void:
+	var s := BattleSim.new()
+	s.setup([H("nakula", 1, 0)], [F("danava", 2, 7)], [], 7, ["brahmastra", "varunastra", "prajnastra", "nobody"], 1)
+	for u: Dictionary in s.units.values(): dummy(u)
+	ok(s.astras.size() == 3, "unknown astras are dropped")
+	ok(not s.invoke("brahmastra") and s.astra_charge() < 0.05, "power must gather first")
+	run_for(s, BattleSim.ASTRA_GATHER)
+	ok(s.astra_charge() == 1.0 and not s.invoke("garudastra"), "only astras you hold")
+	ok(s.invoke("brahmastra") and not s.invoke("varunastra"), "one at a time")
+	var ev := run_for(s, 0.7)
+	ok(pick(ev, "astra").size() == 1 and pick(ev, "hit").is_empty(), "announced before it lands")
+	ev = run_for(s, 0.2)
+	ok(pick(ev, "astra_land").size() == 1 and pick(ev, "hit").size() == 1, "then it lands")
+	run_for(s, BattleSim.ASTRA_REST)
+	ok(not s.invoke("brahmastra") and s.invoke("varunastra"), "once per battle each")
+
+
+func test_foes_answer_astras() -> void:
+	var hp := func(n: int) -> int:
+		var s := BattleSim.new()
+		s.setup([H("nakula", 1, 0)], [F("danava", 2, 7)], [], 7, Db.ASTRAS.keys().slice(0, n), 1)
+		return unit(s, "danava")["max_hp"]
+	near(hp.call(2), hp.call(0) * (1.0 + 2 * Db.ASTRA_FOE_HP), "foes grow hardier with each astra")
+	var s := BattleSim.new()
+	s.setup([H("nakula", 1, 0)], [F("danava", 2, 7)], [], 7, ["brahmastra"], 1)
+	ok(unit(s, "nakula")["max_hp"] == unit(make([H("nakula", 1, 0)], [F("danava", 2, 7)]), "nakula")["max_hp"], "heroes do not")
+
+
+func test_astra_effects() -> void:
+	var hurt := func(id: String, act := 1, bl: Array = []) -> Array:
+		var s := sky(id, act, bl)
+		for u: Dictionary in s.units.values():
+			u["mana"] = 40
+			if u["team"] == 0:
+				u["hp"] = 4000
+				u["slow_until"] = 1 << 29
+				u["burns"] = [{"src": 3, "left": 1 << 20, "next": 1 << 29, "dmg": 1.0}]
+		ok(s.invoke(id), "invoke " + id)
+		return [s, run_for(s, 0.9)]
+	var p := func(id: String, act := 0) -> float: return Db.ASTRAS[id]["power"][act]
+	var a: Array = hurt.call("brahmastra")
+	near(struck(a[1], unit(a[0], "kumbhakarna")), p.call("brahmastra"), "brahmastra finds the mightiest")
+	ok(struck(a[1], unit(a[0], "danava")) == 0, "and no one else")
+	ok((unit(a[0], "kumbhakarna")["burns"] as Array).size() == 1, "and burns")
+	near(-unit(a[0], "kumbhakarna")["hp"] + 20000, p.call("brahmastra"), "health lost")
+	ok(run_for(a[0], 1.0).any(func(e: Dictionary) -> bool: return e["t"] == "hit" and e["kind"] == "burn"), "sky fire keeps burning")
+	a = hurt.call("brahmastra", 3)
+	near(struck(a[1], unit(a[0], "kumbhakarna")), p.call("brahmastra", 2), "grows with the acts")
+	a = hurt.call("brahmastra", 1, ["saraswati"])
+	near(struck(a[1], unit(a[0], "kumbhakarna")), p.call("brahmastra") * 1.15, "astra power strengthens it")
+	a = hurt.call("pashupatastra")
+	ok(struck(a[1], unit(a[0], "danava")) > 0 and struck(a[1], unit(a[0], "danava", 1)) > 0, "pashupatastra takes the pair")
+	ok(struck(a[1], unit(a[0], "nagasura")) == 0, "not the one far away")
+	a = hurt.call("narayanastra")
+	near(struck(a[1], unit(a[0], "danava")), p.call("narayanastra") + 10000 * Db.ASTRAS["narayanastra"]["health"], "narayanastra: a share of health on top")
+	near(struck(a[1], unit(a[0], "kumbhakarna")), p.call("narayanastra") + 10000 * Db.ASTRAS["narayanastra"]["health"], "half that share on a boss")
+	a = hurt.call("varunastra")
+	ok(unit(a[0], "danava")["slow_until"] > a[0]._now and unit(a[0], "nakula")["slow_until"] == 0 and (unit(a[0], "nakula")["burns"] as Array).is_empty(), "varunastra slows foes, frees heroes")
+	a = hurt.call("vayavyastra")
+	ok(unit(a[0], "nagasura")["mana"] == 0 and unit(a[0], "nagasura")["stun_until"] > a[0]._now and unit(a[0], "bhima")["mana"] == 40, "vayavyastra scatters mana")
+	a = hurt.call("sammohanastra")
+	ok(pick(a[1], "hit").is_empty() and pick(a[1], "status").size() == 4, "sammohanastra: sleep without a wound")
+	a = hurt.call("prajnastra")
+	near(unit(a[0], "nakula")["hp"], 4000 + 10000 * Db.ASTRAS["prajnastra"]["mend"], "prajnastra mends")
+	ok(pick(a[1], "hit").is_empty() and (unit(a[0], "bhima")["burns"] as Array).is_empty(), "and wounds no one")
+	a = hurt.call("garudastra")
+	near(unit(a[0], "bhima")["shield"], 10000 * Db.ASTRAS["garudastra"]["guard"], "garudastra shields")
+	near(struck(a[1], unit(a[0], "nagasura")), Db.ASTRAS["garudastra"]["bane"]["nagasura"][0], "and strikes serpents")
+	ok(struck(a[1], unit(a[0], "danava")) == 0, "only serpents")
+
+
+func test_astras_in_random_battles() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 5
+	for n in 60:
+		var logs: Array = []
+		var heroes := random_team(r, r.randi_range(1, 8), true)
+		var foes: Array = Db.WAVES[r.randi_range(1, 15)].map(func(w: Array) -> Dictionary: return F(w[0], w[2], w[3], w[1]))
+		for step: float in [0.05, 0.5]:
+			var s := BattleSim.new()
+			s.setup(heroes, foes, [], n, Db.ASTRAS.keys(), 1 + n % 3)
+			var ev: Array = []
+			while not s.finished:
+				ev.append_array(s.step(step))
+				if absf(fmod(s.time + 0.001, 0.5)) < 0.01:
+					for id: String in Db.ASTRAS: s.invoke(id)
+			for u: Dictionary in s.units.values():
+				if u["hp"] < 0 or u["hp"] > u["max_hp"] or u["alive"] != (u["hp"] > 0): ok(false, "health of %s: %s" % [u["id"], u["hp"]])
+			logs.append(JSON.stringify(ev).hash())
+		ok(logs[0] == logs[1], "same battle at any frame rate, %d" % n)
+
+
 func test_db_consistent() -> void:
 	for r in range(1, Db.MAX_ROUND + 1):
 		var seen := {}
@@ -620,7 +730,15 @@ func test_economy_and_rounds() -> void:
 	ok(r.phase == RunState.Phase.RESULT and r.life == Db.START_LIFE and r.streak == 1, "win")
 	ok(r.last_result["gold"] == {"base": 3, "interest": 3, "streak": 0, "blessing": 0, "total": 6} and r.gold == 43, "income %s" % [r.last_result])
 	ok(not r.buy(1) and not r.reroll() and not r.buy_xp() and not r.sell(1) and r.start_battle() == null, "nothing outside PREP")
+	var gifts: Array = []
+	r.astra_offered.connect(func(i: Array) -> void: gifts.assign(i))
 	r.next_round()
+	ok(r.phase == RunState.Phase.ASTRA and gifts.size() == 3 and r.round_no == 1, "astra after round 1")
+	r.choose_astra("nobody")
+	r.choose_blessing(gifts[0])
+	ok(r.phase == RunState.Phase.ASTRA and r.astras.is_empty(), "only from the offer")
+	r.choose_astra(gifts[0])
+	ok(r.astras == [gifts[0]], "astra kept")
 	ok(r.phase == RunState.Phase.PREP and r.round_no == 2 and r.level == 2, "round 2, level 2")
 	r.toggle_lock()
 	var kept := r.shop.duplicate()
@@ -647,6 +765,10 @@ func test_economy_and_rounds() -> void:
 		if r.phase == RunState.Phase.BLESSING:
 			ok(not r.offered.has("lakshmi"), "never offers an owned blessing")
 			r.choose_blessing(r.offered[0])
+		elif r.phase == RunState.Phase.ASTRA:
+			ok(not r.offered.has(r.astras[0]), "never offers an owned astra")
+			r.choose_astra(r.offered[0])
+	ok(r.astras.size() == 4, "astras %s" % [r.astras])
 	ok(r.blessings.size() == 4, "blessings %s" % [r.blessings])
 	var over: Array = []
 	r.run_over.connect(func(w: bool) -> void: over.append(w))
@@ -689,11 +811,12 @@ func test_save_round_trip() -> void:
 	r.toggle_lock()
 	r.streak = -2
 	r.blessings = ["vayu"]
+	r.astras = ["varunastra", "prajnastra"]
 	r.save_run()
 	ok(r.has_save(), "saved")
 	var q := new_run(99)
 	ok(q.load_run(), "loads")
-	for k: String in ["round_no", "gold", "life", "level", "xp", "shop", "shop_locked", "blessings", "pieces", "streak", "pool"]:
+	for k: String in ["round_no", "gold", "life", "level", "xp", "shop", "shop_locked", "blessings", "astras", "pieces", "streak", "pool"]:
 		ok(q.get(k) == r.get(k), "%s: %s vs %s" % [k, q.get(k), r.get(k)])
 	ok(q.pieces.values()[0]["cell"] is Vector2i and q.pieces.keys()[0] is int and typeof(q.gold) == TYPE_INT, "types")
 	q.gold = 50; r.gold = 50
@@ -707,11 +830,12 @@ func test_save_round_trip() -> void:
 		for v: Variant in [null, "x", -99, 1e300, 2.5, [], {}, [1, 2], [{}], [[]], ["nobody"], ["nakula", 3, null, {}, []], [null, null, null, null, null]]:
 			var d := fresh.duplicate(true)
 			d[k] = v
-			if v is Array and v.is_empty() and k in ["blessings", "pieces"]: continue
+			if v is Array and v.is_empty() and k in ["blessings", "astras", "pieces"]: continue
 			if v is int and k == "streak": continue
 			bad.append(JSON.stringify(d))
 		var gone := fresh.duplicate(true)
 		gone.erase(k)
+		if k == "astras": continue              # a save from before the astras: checked below
 		bad.append(JSON.stringify(gone))
 	for k: String in fresh["pieces"][0]:
 		for v: Variant in [null, "x", 99, -5, 1.5, []]:
@@ -719,6 +843,16 @@ func test_save_round_trip() -> void:
 			d["pieces"][0][k] = v
 			if k == "key" and v is int and v == 99: continue
 			bad.append(JSON.stringify(d))
+	var old := fresh.duplicate(true)
+	old.erase("astras")
+	var of := FileAccess.open(r.save_path, FileAccess.WRITE)
+	of.store_string(JSON.stringify(old))
+	of.close()
+	var elder := new_run(5)
+	elder.astras = ["brahmastra"]
+	ok(elder.load_run() and elder.astras.is_empty() and elder.gold == int(fresh["gold"]), "an older save still loads, without astras")
+	elder.free()
+	for twice: String in ["varunastra"]: bad.append(good.replace("\"prajnastra\"", "\"%s\"" % twice))
 	var refused := 0
 	for text: String in bad:
 		var f := FileAccess.open(r.save_path, FileAccess.WRITE)
@@ -771,6 +905,7 @@ func test_random_monkey() -> void:
 							r.finish_battle(s)
 							r.next_round()
 							if r.phase == RunState.Phase.BLESSING: r.choose_blessing(r.offered[m.randi_range(0, 2)])
+							if r.phase == RunState.Phase.ASTRA: r.choose_astra(r.offered[m.randi_range(0, 2)])
 							rounds += 1
 					elif m.randf() < 0.1 and r.phase == RunState.Phase.PREP:
 						r.save_run()
@@ -799,6 +934,9 @@ func test_sfx_silent_without_files() -> void:
 
 func test_every_voice_line_exists() -> void:
 	var ids: Array[String] = ["act1", "act2", "act3", "won", "lost"]
+	for a: String in Db.ASTRAS:
+		ids.append("astra_" + a)
+		ok(ResourceLoader.exists("res://assets/audio/astra_%s.ogg" % a) and UiIcons.ASTRA_ICON.has(a), "sound and emblem of " + a)
 	for u: String in Db.UNITS: ids.append_array(["cast_" + u, "pick_" + u])
 	for e: String in Db.ENEMIES:
 		if Db.ENEMIES[e].get("boss", false): ids.append_array(["cast_" + e, "pick_" + e, "boss_" + e])

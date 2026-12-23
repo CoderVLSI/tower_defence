@@ -208,6 +208,8 @@ func status(kind: String, dur: float) -> void:
 			if _clip != "idle": play("idle")
 		"slow": _slow_t = maxf(_slow_t, dur)
 		"burn": _burn_t = maxf(_burn_t, dur)
+		"clear":                                    # all three end with the next tick
+			_stun_t = minf(_stun_t, 0.001); _slow_t = minf(_slow_t, 0.001); _burn_t = minf(_burn_t, 0.001)
 
 func burning() -> bool: return _burn_t > 0.0 and not falling
 func slowed() -> bool: return _slow_t > 0.0 and not falling

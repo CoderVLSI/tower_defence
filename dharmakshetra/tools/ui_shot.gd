@@ -32,6 +32,7 @@ func _go() -> void:
 	# a rich mid-campaign position
 	run.round_no = 10; run.level = 7; run.xp = 21; run.gold = 37; run.life = 64; run.streak = 4
 	run.blessings = ["vishnu", "saraswati", "hanuman"]
+	run.astras = ["brahmastra", "varunastra", "sammohanastra", "prajnastra"]
 	var k := 100
 	for u: Array in [["arjuna", 2, 2, 0], ["nakula", 2, 1, 3], ["bhima", 2, 3, 3], ["abhimanyu", 1, 4, 3], ["drona", 1, 1, 1], ["ashwatthama", 2, 4, 0], ["jambavan", 1, 2, 2]]:
 		run.pieces[k] = {"key": k, "id": u[0], "star": u[1], "cell": Vector2i(u[2], u[3]), "slot": -1}; k += 1
@@ -50,9 +51,16 @@ func _go() -> void:
 	hud._show_trait(run.active_traits()[0]); await shot("trait")
 	hud._show_trait(run.active_traits()[-1]); await shot("trait_low")
 	hud._show_blessing_detail("saraswati"); await shot("blessing_detail")
+	hud.show_astras(); await shot("astras")
 	hud.close_modal(); hud.open_menu(); await shot("menu"); hud.close_modal()
 	var sim: RefCounted = run.start_battle()
 	hud.begin_battle(sim); board.play_battle(sim); await shot("battle", 2.5)
+	while sim.time < 5.4: await process_frame
+	await shot("battle_ready", 0.1)
+	if sim.invoke("varunastra"): hud.announce("varunastra")
+	for i in 4: await process_frame
+	print("banner ", hud._banner, " alpha ", hud._banner.modulate.a if hud._banner else -1.0)
+	await shot("battle_invoke", 0.35)
 	while not sim.finished: sim.step(0.25)
 	run.finish_battle(sim); hud.show_result(); await shot("result")
 	run.last_result = {"won": not run.last_result.won, "damage": 17, "gold": {"base": 5, "interest": 3, "streak": 2, "blessing": 2, "total": 12}}
@@ -60,6 +68,9 @@ func _go() -> void:
 	hud.show_blessings(["saraswati", "durga", "vishnu"]); await shot("blessing", 1.0)
 	hud.show_blessings(["ganesha", "shiva", "kartikeya"]); await shot("blessing2", 1.0)
 	hud.show_blessings(["lakshmi", "surya", "vayu"]); await shot("blessing3", 1.0)
+	hud.show_astra_choice(["brahmastra", "pashupatastra", "narayanastra"]); await shot("astra", 1.0)
+	hud.show_astra_choice(["varunastra", "vayavyastra", "sammohanastra"]); await shot("astra2", 1.0)
+	hud.show_astra_choice(["prajnastra", "garudastra"]); await shot("astra3", 1.0)
 	hud.show_over(true); await shot("over_won")
 	hud.show_over(false); await shot("over_lost")
 	quit()

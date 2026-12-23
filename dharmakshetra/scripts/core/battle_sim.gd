@@ -22,6 +22,9 @@ const REVIVE_HP := 0.30
 const CRIT_MULT := 2.0
 const BOSS_STUN := 0.5
 const TRAIT_STUN := 0.6
+const ASTRA_GATHER := 5.0         # seconds before the first divine astra may be invoked
+const ASTRA_REST := 8.0           # and between two of them
+const ASTRA_TIME := 0.8           # from invocation to impact
 const REPATH := 3                 # ticks a blocked unit waits before looking again
 const COLS := Db.BOARD_COLS
 const ROWS := Db.BOARD_ROWS
@@ -35,6 +38,12 @@ var finished := false
 var winner := 1
 var time := 0.0
 
+var astras: Array = []            # divine astras the player holds
+var spent: Dictionary = {}        # astra id -> true once invoked in this battle
+
+var _astra_at := 0                # tick from which the next astra may be invoked
+var _falling := {}                # the astra on its way: {id, at, cells}
+var _sky := {}                    # stands in for the attacker when an astra strikes (uid 0)
 var _rng := RandomNumberGenerator.new()
 var _events: Array = []
 var _acc := 0.0
@@ -47,7 +56,7 @@ var _revives := 0
 
 # ---------------------------------------------------------------- setup
 
-func setup(heroes: Array, foes: Array, blessings: Array, seed_: int) -> void:
+func setup(heroes: Array, foes: Array, blessings: Array, seed_: int, astras_: Array = [], act := 1) -> void:
 	units.clear(); _events.clear(); _pending.clear()
 	_rng.seed = seed_
 	_acc = 0.0; _now = 0; time = 0.0; _next_uid = 1
@@ -67,13 +76,18 @@ func setup(heroes: Array, foes: Array, blessings: Array, seed_: int) -> void:
 		var fx: Dictionary = Db.TRAITS[t]["tiers"][tier][1]
 		if Db.TRAITS[t]["all"]: _add_fx(team_fx, fx)
 		else: trait_fx[t] = fx
+	astras = astras_.filter(func(a: String) -> bool: return Db.ASTRAS.has(a))
+	spent = {}
+	_falling = {}
+	_astra_at = _ticks(ASTRA_GATHER)
+	_sky = {"uid": 0, "team": 0, "star": act, "spell": 1.0 + team_fx.get("spell", 0.0), "alive": false, "lifesteal": 0.0, "dealt": 0, "healed": 0}
 	for h: Dictionary in heroes:
 		var fx := team_fx.duplicate()
 		for t: String in [Db.UNITS[h["id"]]["origin"], Db.UNITS[h["id"]]["cls"]]:
 			if trait_fx.has(t): _add_fx(fx, trait_fx[t])
 		_spawn(h["id"], 0, h["star"], h["cell"], h.get("key", -1), fx)
 	for f: Dictionary in foes:
-		_spawn(f["id"], 1, f["star"], f["cell"], f.get("key", -1), {})
+		_spawn(f["id"], 1, f["star"], f["cell"], f.get("key", -1), {"hp": astras.size() * Db.ASTRA_FOE_HP})
 	if _count(0) == 0 or _count(1) == 0: _check_end()
 
 
@@ -131,6 +145,7 @@ func _tick() -> void:
 	_now += 1
 	time = _now * TICK
 	if not _pending.is_empty(): _fly()
+	if not _falling.is_empty() and _now >= _falling["at"]: _land_astra()
 	for uid: int in units.keys():
 		var u: Dictionary = units[uid]
 		if u["alive"] and not (u["burns"] as Array).is_empty(): _burn(u)
@@ -462,6 +477,88 @@ static func _by_star(v: Variant, star: int) -> float:
 	return float(v[clampi(star, 1, Db.MAX_STAR) - 1]) if v is Array else float(v)
 
 
+# ---------------------------------------------------------------- divine astras
+
+## 0..1: how far the power for the next astra has gathered.
+func astra_charge() -> float:
+	var span := _ticks(ASTRA_GATHER if spent.is_empty() else ASTRA_REST)
+	return clampf(1.0 - float(_astra_at - _now) / span, 0.0, 1.0)
+
+
+func can_invoke(id: String) -> bool:
+	return not finished and astras.has(id) and not spent.has(id) and _now >= _astra_at
+
+
+## Called between two steps. Same calls after the same steps = same battle.
+func invoke(id: String) -> bool:
+	if not can_invoke(id): return false
+	spent[id] = true
+	_astra_at = _now + _ticks(ASTRA_REST)
+	_falling = {"id": id, "at": _now + _ticks(ASTRA_TIME), "cells": _aim(Db.ASTRAS[id])}
+	_events.append({"t": "astra", "id": id, "cells": (_falling["cells"] as Array).duplicate(), "dur": ASTRA_TIME})
+	return true
+
+
+func _living(team: int) -> Array:
+	return units.values().filter(func(u: Dictionary) -> bool: return u["alive"] and u["team"] == team)
+
+
+## Cells on which the astra will fall.
+func _aim(a: Dictionary) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var foes := _living(1)
+	match a["aim"]:
+		"mightiest":
+			var top := {}
+			for f: Dictionary in foes:
+				if top.is_empty() or f["hp"] + f["shield"] > top["hp"] + top["shield"]: top = f
+			if not top.is_empty(): out.append(top["cell"])
+		"cluster":
+			var best := -1
+			for f: Dictionary in foes:
+				var area := circle(f["cell"], a["radius"])
+				var n := 0
+				for o: Dictionary in foes:
+					if area.has(o["cell"]): n += mini(o["hp"] + o["shield"], 3000)
+				if n > best:
+					best = n
+					out = area
+		"foes": for f: Dictionary in foes: out.append(f["cell"])
+		"heroes": for h: Dictionary in _living(0): out.append(h["cell"])
+	return out
+
+
+func _land_astra() -> void:
+	var id: String = _falling["id"]
+	var a: Dictionary = Db.ASTRAS[id]
+	var cells: Array = _falling["cells"]
+	_falling = {}
+	var foes := _living(1)
+	if a["aim"] in ["mightiest", "cluster"]:
+		# Those it was meant for may have moved or fallen: it finds the host again.
+		if not foes.any(func(f: Dictionary) -> bool: return cells.has(f["cell"])): cells = _aim(a)
+		foes = foes.filter(func(f: Dictionary) -> bool: return cells.has(f["cell"]))
+	elif a["aim"] == "foes": cells = _aim(a)
+	_events.append({"t": "astra_land", "id": id, "cells": cells.duplicate()})
+	if a["aim"] != "heroes":
+		for f: Dictionary in foes:
+			var extra: float = f["hp"] * a.get("health", 0.0) * (0.5 if f["boss"] else 1.0)
+			if extra >= 1.0: _damage(_sky, f, extra * _sky["spell"], a["kind"], false)
+			if f["alive"]: _ability_hit(_sky, f, a)
+			if f["alive"] and a.get("drain", false): f["mana"] = 0
+	for f: Dictionary in _living(1):
+		if a.has("bane") and (a["bane"] as Dictionary).has(f["id"]):
+			_damage(_sky, f, _by_star(a["bane"][f["id"]], _sky["star"]) * _sky["spell"], a["kind"], false)
+	for h: Dictionary in _living(0):
+		if a.get("cleanse", false):
+			h["burns"] = []
+			h["slow_until"] = 0
+			h["stun_until"] = 0
+			_events.append({"t": "cleanse", "target": h["uid"]})
+		if a.has("mend"): _heal(h, h["max_hp"] * a["mend"] * _sky["spell"])
+		if a.has("guard"): _give_shield(h, h["max_hp"] * a["guard"] * _sky["spell"])
+
+
 # ---------------------------------------------------------------- effects
 
 func _damage(src: Dictionary, tgt: Dictionary, raw: float, kind: String, crit: bool) -> void:
@@ -531,7 +628,7 @@ func _burn(u: Dictionary) -> void:
 		b["next"] += BURN_EVERY
 		b["left"] -= 1
 		if b["left"] <= 0: (u["burns"] as Array).erase(b)
-		_damage(units[b["src"]], u, b["dmg"], "burn", false)
+		_damage(units.get(b["src"], _sky), u, b["dmg"], "burn", false)
 
 
 # ---------------------------------------------------------------- geometry and queries

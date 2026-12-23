@@ -108,6 +108,34 @@ const BLESSINGS := {
 	"kartikeya": {"name": "Kartikeya", "deva": "कार्त्तिकेय", "title": "Commander of the Devas", "desc": "Heroes gain +20% critical chance.", "effect": {"crit": 0.20}, "color": Color("4a9a5a")},
 }
 
+## Divine astras: gifts of the devas that the player invokes in battle, each once per battle. Chosen 1 of 3 after ASTRA_ROUNDS.
+## aim: "mightiest" (the foe with most health) | "cluster" (the densest circle of `radius`) | "foes" (all) | "heroes" (all).
+## power, stun, slow, burn: as for abilities, but the arrays go by act instead of star. Also:
+## health: extra damage, as a share of the foe's present health (halved on bosses)
+## hint: what it does, in two or three words   drain: empties the mana of those struck
+## mend / guard: heals / shields heroes by a share of their full health    cleanse: ends burning, slowness and stun on heroes
+## bane: {enemy id: power by act}, struck wherever they stand.
+const ASTRA_ROUNDS := [1, 4, 7, 10]
+const ASTRA_FOE_HP := 0.15       # the asura host answers each astra the player holds with this much more health
+const ASTRAS := {
+	"brahmastra": {"hint": "One mighty foe", "name": "Brahmastra", "deva": "ब्रह्मास्त्र", "title": "Gift of Brahma", "desc": "Falls upon the mightiest foe with the fire of creation.", "color": Color("ffc24a"),
+		"aim": "mightiest", "kind": "astra", "power": [1250, 2600, 4600], "burn": 300},
+	"pashupatastra": {"hint": "A crowd of foes", "name": "Pashupatastra", "deva": "पाशुपतास्त्र", "title": "Gift of Shiva", "desc": "Consumes the thickest press of foes.", "color": Color("8a7cf0"),
+		"aim": "cluster", "radius": 1.5, "kind": "astra", "power": [420, 850, 1450]},
+	"narayanastra": {"hint": "Every foe", "name": "Narayanastra", "deva": "नारायणास्त्र", "title": "Gift of Vishnu", "desc": "Rains missiles on every foe, hardest on the mightiest.", "color": Color("4a86f0"),
+		"aim": "foes", "kind": "astra", "power": [130, 260, 420], "health": 0.12},
+	"varunastra": {"hint": "Slows all foes", "name": "Varunastra", "deva": "वरुणास्त्र", "title": "Gift of Varuna", "desc": "A flood slows every foe and quenches fire on your heroes.", "color": Color("2fb0d8"),
+		"aim": "foes", "kind": "astra", "power": [140, 280, 450], "slow": 5.0, "cleanse": true},
+	"vayavyastra": {"hint": "Drains all foes", "name": "Vayavyastra", "deva": "वायव्यास्त्र", "title": "Gift of Vayu", "desc": "A great wind staggers every foe and scatters all their mana.", "color": Color("9fd6d0"),
+		"aim": "foes", "kind": "astra", "power": [110, 220, 360], "stun": 0.8, "drain": true},
+	"sammohanastra": {"hint": "Sleep for all foes", "name": "Sammohanastra", "deva": "सम्मोहनास्त्र", "title": "Weapon of Enchantment", "desc": "The whole asura host falls asleep where it stands.", "color": Color("c07ae0"),
+		"aim": "foes", "kind": "astra", "power": [0, 0, 0], "stun": 3.0},
+	"prajnastra": {"hint": "Heals heroes", "name": "Prajnastra", "deva": "प्रज्ञास्त्र", "title": "Weapon of Awakening", "desc": "Clears the mind and mends the wounds of every hero.", "color": Color("ffe39a"),
+		"aim": "heroes", "kind": "astra", "power": [0, 0, 0], "mend": 0.35, "cleanse": true},
+	"garudastra": {"hint": "Shields heroes", "name": "Garudastra", "deva": "गरुडास्त्र", "title": "Gift of Garuda", "desc": "Golden wings shield every hero and strike down serpents.", "color": Color("f0953a"),
+		"aim": "heroes", "kind": "astra", "power": [0, 0, 0], "guard": 0.22, "bane": {"nagasura": [450, 850, 1500]}},
+}
+
 ## Waves: list of [enemy id, star, col, row]. Rows 4 (front) .. 7 (back). Intro text shows before the round.
 const ACTS := {1: {"name": "Dandaka Forest", "deva": "दण्डक वन"}, 6: {"name": "The Field of Kurus", "deva": "कुरुक्षेत्र"}, 11: {"name": "Shores of Lanka", "deva": "लङ्का"}}
 const WAVES := {
@@ -160,6 +188,10 @@ static func trait_tier(t: String, count: int) -> int:
 	for i in TRAITS[t]["tiers"].size():
 		if count >= TRAITS[t]["tiers"][i][0]: r = i
 	return r
+
+## 1, 2 or 3.
+static func act_number(r: int) -> int:
+	return ACTS.values().find(act_for_round(r)) + 1
 
 static func act_for_round(r: int) -> Dictionary:
 	var best: Dictionary = ACTS[1]

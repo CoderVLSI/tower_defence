@@ -8,17 +8,18 @@ signal roster_changed
 signal phase_changed(phase: int)
 signal merged(piece: Dictionary)
 signal blessing_offered(ids: Array)
+signal astra_offered(ids: Array)
 signal message(text: String)
 signal run_over(won: bool)
 
-enum Phase { PREP, BATTLE, RESULT, BLESSING, OVER }
+enum Phase { PREP, BATTLE, RESULT, BLESSING, OVER, ASTRA }
 
 const SAVE_VERSION := 1
 const NO_CELL := Vector2i(-1, -1)
 const BASE_INCOME := {1: 3, 2: 4}         # after rounds 1 and 2; later rounds pay 5
 const INCOME := 5
 const MAX_INTEREST := 5
-const BLESSING_CHOICES := 3
+const CHOICES := 3                        # blessings or astras on offer
 
 var phase: int = Phase.PREP
 var round_no := 1
@@ -29,10 +30,11 @@ var xp := 0
 var shop: Array = []
 var shop_locked := false
 var blessings: Array = []
+var astras: Array = []                    # divine astras held, in the order they were given
 var pieces: Dictionary = {}
 var streak := 0
 var last_result: Dictionary = {}
-var offered: Array = []                   # blessing ids on offer while phase is BLESSING
+var offered: Array = []                   # blessing ids on offer while phase is BLESSING, astra ids while it is ASTRA
 var free_rerolls := 0                     # left this round
 var pool: Dictionary = {}                 # hero id -> copies neither owned nor in the shop
 var save_path := "user://run.json"
@@ -52,6 +54,7 @@ func new_run(seed_: int = 0) -> void:
 	streak = 0
 	shop_locked = false
 	blessings = []
+	astras = []
 	offered = []
 	pieces = {}
 	last_result = {}
@@ -290,7 +293,7 @@ func start_battle() -> BattleSim:
 	var foes: Array = Db.WAVES[round_no].map(func(w: Array) -> Dictionary:
 		return {"id": w[0], "star": w[1], "cell": Vector2i(w[2], w[3]), "key": -1})
 	var sim := BattleSim.new()
-	sim.setup(heroes, foes, blessings, _rng.randi())
+	sim.setup(heroes, foes, blessings, _rng.randi(), astras, Db.act_number(round_no))
 	_set_phase(Phase.BATTLE)
 	return sim
 
@@ -328,17 +331,35 @@ func next_round() -> void:
 		run_over.emit(life > 0)
 		return
 	if Db.BLESSING_ROUNDS.has(round_no):
-		offered = Db.BLESSINGS.keys().filter(func(b: String) -> bool: return not blessings.has(b))
-		for i in range(offered.size() - 1, 0, -1):
-			var j := _rng.randi_range(0, i)
-			var t: String = offered[i]
-			offered[i] = offered[j]
-			offered[j] = t
-		offered = offered.slice(0, BLESSING_CHOICES)
+		offered = _three_of(Db.BLESSINGS.keys(), blessings)
 		if not offered.is_empty():
 			_set_phase(Phase.BLESSING)
 			blessing_offered.emit(offered.duplicate())
 			return
+	if Db.ASTRA_ROUNDS.has(round_no):
+		offered = _three_of(Db.ASTRAS.keys(), astras)
+		if not offered.is_empty():
+			_set_phase(Phase.ASTRA)
+			astra_offered.emit(offered.duplicate())
+			return
+	_begin_prep()
+
+
+## Up to three ids that are not owned yet, in random order.
+func _three_of(ids: Array, owned: Array) -> Array:
+	var out := ids.filter(func(b: String) -> bool: return not owned.has(b))
+	for i in range(out.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var t: String = out[i]
+		out[i] = out[j]
+		out[j] = t
+	return out.slice(0, CHOICES)
+
+
+func choose_astra(id: String) -> void:
+	if phase != Phase.ASTRA or not offered.has(id): return
+	astras.append(id)
+	offered = []
 	_begin_prep()
 
 
@@ -394,7 +415,7 @@ func save_run() -> void:
 		return
 	# 64-bit rng numbers are stored as text: JSON numbers are doubles.
 	f.store_string(JSON.stringify({"version": SAVE_VERSION, "round": round_no, "gold": gold, "life": life, "level": level,
-		"xp": xp, "shop": shop, "locked": shop_locked, "blessings": blessings, "pieces": list, "streak": streak,
+		"xp": xp, "shop": shop, "locked": shop_locked, "blessings": blessings, "astras": astras, "pieces": list, "streak": streak,
 		"free_rerolls": free_rerolls, "rng_seed": str(_rng.seed), "rng_state": str(_rng.state)}))
 	f.close()
 
@@ -416,6 +437,7 @@ func load_run() -> bool:
 	shop = s["shop"]
 	shop_locked = s["locked"]
 	blessings = s["blessings"]
+	astras = s["astras"]
 	pieces = s["pieces"]
 	pool = s["pool"]
 	_next_key = s["next_key"]
@@ -464,6 +486,12 @@ func _read_save() -> Dictionary:
 		seen[b] = true
 		bonus += int(Db.BLESSINGS[b]["effect"].get("team_size", 0))
 	out["blessings"] = d["blessings"]
+	# Saves from before the divine astras have no such list.
+	var held: Variant = d.get("astras", [])
+	if not held is Array: return {}
+	for a: Variant in held:
+		if not a is String or not Db.ASTRAS.has(a) or (held as Array).count(a) > 1: return {}
+	out["astras"] = held
 	if not d.get("pieces") is Array: return {}
 	var ps := {}
 	var places := {}

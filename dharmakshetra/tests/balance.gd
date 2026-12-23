@@ -5,9 +5,9 @@ extends SceneTree
 ##   godot --headless --path . -s tests/balance.gd -- arena=2000 size=5     (hero vs hero, equal gold)
 ## Prints a table; `raw=1` prints one JSON line instead, to add up parallel processes.
 
-var args := {"bot": "sensible", "from": "1", "runs": "40", "arena": "0", "size": "5", "raw": "0", "secs": "50"}
+var args := {"bot": "sensible", "from": "1", "runs": "40", "arena": "0", "size": "5", "raw": "0", "secs": "50", "astras": "1"}
 var rnd := RandomNumberGenerator.new()
-var stats := {"runs": 0, "wins": 0, "death": {}, "round": {}, "hero": {}, "trait": {}, "bless": {}, "dur": {}, "level": {}, "life": {}}
+var stats := {"runs": 0, "wins": 0, "death": {}, "round": {}, "hero": {}, "trait": {}, "bless": {}, "astra": {}, "dur": {}, "level": {}, "life": {}}
 
 
 func _initialize() -> void:
@@ -40,7 +40,9 @@ func play(seed_: int, random: bool) -> void:
 		var ids: Array = run.board_pieces().map(func(p: Dictionary) -> String: return p["id"])
 		var traits := run.active_traits()
 		var sim := run.start_battle()
-		while not sim.finished: sim.step(1.0)
+		while not sim.finished:
+			sim.step(0.5)
+			call_astras(sim, random)
 		run.finish_battle(sim)
 		var won: bool = run.last_result["won"]
 		tally(stats["round"], round_no, won)
@@ -61,6 +63,9 @@ func play(seed_: int, random: bool) -> void:
 		tries += 1
 		if run.phase == RunState.Phase.BLESSING:
 			run.choose_blessing(pick_blessing(run, random))
+		if run.phase == RunState.Phase.ASTRA and args["astras"] == "0": run.offered = ["skip"]; run._begin_prep()
+		elif run.phase == RunState.Phase.ASTRA:
+			run.choose_astra(run.offered[rnd.randi_range(0, run.offered.size() - 1)])
 		if run.phase == RunState.Phase.OVER:
 			var win := run.life > 0
 			stats["runs"] += 1
@@ -72,6 +77,7 @@ func play(seed_: int, random: bool) -> void:
 			for t: Dictionary in traits:
 				if t["tier"] >= 0: tally(stats["trait"], "%s%d" % [t["id"], t["tier"] + 1], win)
 			for b: String in run.blessings: tally(stats["bless"], b, win)
+			for b: String in run.astras: tally(stats["astra"], b, win)
 	run.free()
 
 
@@ -84,6 +90,24 @@ func tally(into: Dictionary, k: Variant, won: bool) -> void:
 func pick_blessing(run: RunState, random: bool) -> String:
 	if random: return run.offered[rnd.randi_range(0, run.offered.size() - 1)]
 	return run.offered[rnd.randi_range(0, run.offered.size() - 1)]      # kept random to compare blessings fairly
+
+
+## Healing waits for wounds, everything else for a gathered host. The random bot fires when it likes.
+func call_astras(sim: BattleSim, random: bool) -> void:
+	for id: String in sim.astras:
+		if not sim.can_invoke(id): continue
+		if random:
+			if rnd.randf() < 0.1: sim.invoke(id)
+			continue
+		if Db.ASTRAS[id].has("mend"):
+			var hp := 0.0
+			var full := 1.0
+			for u: Dictionary in sim.units.values():
+				if u["team"] == 0 and u["alive"]:
+					hp += u["hp"]
+					full += u["max_hp"]
+			if hp / full > 0.65: continue
+		sim.invoke(id)
 
 
 func prep_random(run: RunState) -> void:
@@ -233,7 +257,7 @@ func report() -> void:
 		var h: Dictionary = stats["hero"].get(id, {})
 		if h.is_empty(): continue
 		print("  %-12s battles %4d won %3d%%  output %.2f  in final team %3d, of which run won %3d%%" % [id, h["n"], 100 * h["w"] / h["n"], h["share"] / h["n"], h["end"], 100 * h["won"] / maxi(1, h["end"])])
-	for g: String in ["trait", "bless"]:
+	for g: String in ["trait", "bless", "astra"]:
 		var line := "  "
 		var ks: Array = stats[g].keys()
 		ks.sort()

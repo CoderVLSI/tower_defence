@@ -12,6 +12,7 @@ var _auto_rounds := 0
 var _auto_seed := 7
 var _auto_log: Array[String] = []
 var _started := false
+var _sim: BattleSim                           # the battle being fought
 var _act := 0                                 # last act announced
 
 func _ready() -> void:
@@ -41,6 +42,10 @@ func _ready() -> void:
 	hud.blessing_chosen.connect(func(id: String) -> void:
 		hud.close_modal()
 		run.choose_blessing(id))
+	hud.astra_chosen.connect(func(id: String) -> void:
+		hud.close_modal()
+		run.choose_astra(id))
+	hud.astra_invoked.connect(_invoke)
 	hud.speed_toggled.connect(func(s: float) -> void:
 		board.speed = s
 		_save_settings())
@@ -105,8 +110,17 @@ func _start_battle() -> void:
 	sfx.play("boss_roar" if boss != "" else "battle_start")
 	if boss != "": sfx.narrate(["boss_" + boss, "pick_" + boss], 1.4)
 	else: sfx.hush()
+	_sim = sim
 	hud.begin_battle(sim)
 	board.play_battle(sim)
+
+func _invoke(id: String) -> void:
+	if _sim == null: return
+	if not _sim.invoke(id):
+		sfx.play("deny")
+		return
+	hud.announce(id)
+	sfx.play("vo_astra_" + id)
 
 func _boss_id() -> String:
 	for w: Array in Db.WAVES[run.round_no]:
@@ -115,6 +129,7 @@ func _boss_id() -> String:
 
 func _on_battle_done(sim: BattleSim) -> void:
 	if run.phase != RunState.Phase.BATTLE: return
+	_sim = null
 	run.finish_battle(sim)
 	sfx.music("music_prep")
 	sfx.play("victory" if run.last_result["won"] else "lose")
@@ -176,11 +191,14 @@ func _autoplay() -> void:
 				if run.phase != RunState.Phase.BATTLE:
 					_auto_finish("could not start round %d" % r)
 					return
-				while run.phase == RunState.Phase.BATTLE: await get_tree().process_frame
+				while run.phase == RunState.Phase.BATTLE:
+					for id: String in run.astras: if _sim and _sim.can_invoke(id): hud.astra_invoked.emit(id)
+					await get_tree().process_frame
 				_auto_log.append("round %d %s life=%d gold=%d level=%d %s" % [r, "won" if run.last_result["won"] else "lost", run.life, run.gold, run.level, " ".join(team)])
 				print(_auto_log[-1])
 			RunState.Phase.RESULT: hud.continue_pressed.emit()
 			RunState.Phase.BLESSING: hud.blessing_chosen.emit(run.offered[0])
+			RunState.Phase.ASTRA: hud.astra_chosen.emit(run.offered[0])
 			RunState.Phase.OVER: return
 
 func _bot_prep() -> void:
@@ -228,6 +246,6 @@ func _ranked() -> Array:
 
 func _auto_finish(why: String) -> void:
 	Engine.time_scale = 1.0
-	print("AUTOPLAY %s: rounds=%d reached=%d life=%d gold=%d level=%d blessings=%s heroes=%d" % [why, _auto_log.size(), run.round_no, run.life, run.gold, run.level, run.blessings, run.pieces.size()])
+	print("AUTOPLAY %s: rounds=%d reached=%d life=%d gold=%d level=%d blessings=%s astras=%s heroes=%d" % [why, _auto_log.size(), run.round_no, run.life, run.gold, run.level, run.blessings, run.astras, run.pieces.size()])
 	if FileAccess.file_exists(run.save_path): DirAccess.remove_absolute(ProjectSettings.globalize_path(run.save_path))
 	get_tree().quit()
