@@ -11,7 +11,8 @@ signal sfx(name: String)      # battle_start, victory and lose are left to main.
 const GRID_SHADER := preload("res://scripts/view/shaders/grid.gdshader")
 const UI_TOP := 240.0
 const UI_BOTTOM := 560.0
-const FOV := 50.0
+const FOV := 36.0                  # a long lens: the far rows stay nearly as big as the near ones
+const FOLLOW_MIN := 0.70            # in battle the camera may come this much closer than the view of the whole field
 const BENCH_Z := 5.0
 const DRAG_START := 18.0            # px of travel before a press becomes a drag
 const INTRO := 0.75
@@ -57,6 +58,13 @@ var _flicker: Array = []             # [material, colour, energy, phase] of fire
 var _cam_pos := Vector3.ZERO
 var _cam_basis := Basis.IDENTITY
 var _cam_size := Vector2.ZERO
+var _view := Vector3.ZERO           # where the camera is now, on its way to _view_to
+var _view_to := Vector3.ZERO
+var _field_dist := 0.0              # distance at which the whole field fits in battle
+var _follow_beat := 0.0
+var _benched: Array = []            # views hidden while a battle runs
+var battle_top := UI_TOP            # screen kept free for the interface during a battle, set by the UI
+var battle_bottom := 160.0
 var _shake := 0.0
 var _dusk := 0.0                     # 1 = the field darkens while a divine astra falls
 var _dusk_to := 0.0
@@ -188,31 +196,51 @@ func _set_fog() -> void:
 
 ## Smallest view that holds the board, the bench and the heads of the back row inside the area the UI leaves free.
 func _fit_camera() -> void:
-	var size := get_viewport().get_visible_rect().size
-	_cam_size = size
-	var tan_v := tan(deg_to_rad(FOV * 0.5)); var half := size * 0.5
-	var px := half.y / tan_v                        # pixels per unit slope
-	var top := (half.y - UI_TOP - 6.0) / px; var bottom := (half.y - (size.y - UI_BOTTOM) + 2.0) / px
-	var side := (half.x - 8.0) / px
+	_cam_size = get_viewport().get_visible_rect().size
 	var pts: Array[Vector3] = [Vector3(-3.15, 0, 4.0), Vector3(3.15, 0, 4.0), Vector3(-3.5, 0, 5.52), Vector3(3.5, 0, 5.52),
 		Vector3(-3.15, 0, -4.1), Vector3(3.15, 0, -4.1), Vector3(-3.4, 1.2, 5.0), Vector3(3.4, 1.2, 5.0), Vector3(-2.9, 2.4, -3.5), Vector3(2.9, 2.4, -3.5)]
-	var best := 17.0
-	for pitch in range(46, 66, 1):
+	for pitch in range(44, 66, 1):
 		var b := Basis(Vector3.RIGHT, deg_to_rad(-pitch))
-		var f := -b.z; var u := b.y
-		var a_t := -INF; var b_b := INF; var need := 0.0
-		for p in pts:
-			var d := p.dot(f); var y := p.dot(u)
-			need = maxf(need, absf(p.x) / side - d)
-			a_t = maxf(a_t, y - top * d); b_b = minf(b_b, y - bottom * d)
-		var dv := (a_t - b_b) / (top - bottom)
-		if pitch > 46 and dv > need: break          # steeper views would only shrink the board
-		var dist := maxf(dv, need)
-		var lo := a_t - top * dist; var hi := b_b - bottom * dist
-		best = dist
-		_cam_basis = b; _cam_pos = u * ((lo + hi) * 0.5) - f * best
+		var fit := _frame(b, pts, UI_TOP, UI_BOTTOM)
+		if pitch > 44 and fit[1] > fit[2]: break          # steeper views would only shrink the board
+		_cam_basis = b; _cam_pos = fit[0]
+	_view = _cam_pos; _view_to = _cam_pos
 	camera.transform = Transform3D(_cam_basis, _cam_pos)
 	if _act >= 0: _set_fog()
+
+## Camera position that holds the points between the two bars, at least min_dist away.
+## Returns [position, distance needed by the height, distance needed by the width].
+func _frame(b: Basis, pts: Array[Vector3], top_px: float, bottom_px: float, min_dist := 0.0, max_dist := INF) -> Array:
+	var half := _cam_size * 0.5
+	var px := half.y / tan(deg_to_rad(FOV * 0.5))                        # pixels per unit slope
+	var top := (half.y - top_px - 6.0) / px; var bottom := (bottom_px + 2.0 - half.y) / px
+	var side := (half.x - 8.0) / px
+	var f := -b.z; var u := b.y
+	var a_t := -INF; var b_b := INF; var a_r := -INF; var b_l := INF
+	for p in pts:
+		var d := p.dot(f); var y := p.dot(u)
+		a_t = maxf(a_t, y - top * d); b_b = minf(b_b, y - bottom * d)
+		a_r = maxf(a_r, p.x - side * d); b_l = minf(b_l, p.x + side * d)
+	var dv := (a_t - b_b) / (top - bottom); var dh := (a_r - b_l) / (2.0 * side)
+	var dist := clampf(maxf(dv, dh), min_dist, max_dist)
+	return [Vector3((a_r + b_l) * 0.5, 0, 0) + u * ((a_t - top * dist + b_b - bottom * dist) * 0.5) - f * dist, dv, dh]
+
+## The bench is out of the fight and the shop is away: show the field alone, as large as it goes.
+func _frame_field() -> void:
+	var pts: Array[Vector3] = [Vector3(-3.05, 0, 4.0), Vector3(3.05, 0, 4.0), Vector3(-3.05, 0, -4.0), Vector3(3.05, 0, -4.0), Vector3(-2.9, 2.0, -3.5), Vector3(2.9, 2.0, -3.5)]
+	var fit := _frame(_cam_basis, pts, battle_top, battle_bottom)
+	_view_to = fit[0]; _field_dist = maxf(fit[1], fit[2])
+
+## Closes in on whoever is still fighting.
+func _follow() -> void:
+	var pts: Array[Vector3] = []
+	for uid: int in _by_uid:
+		var v: UnitView = _by_uid[uid]
+		if v.dead or v.falling: continue
+		var h := v.height * maxf(v.base_scale, 1.0) + 0.45
+		for x: float in [-0.75, 0.75]:
+			pts.append(v.position + Vector3(x, 0, 0.6)); pts.append(v.position + Vector3(x, h, 0))
+	if not pts.is_empty(): _view_to = _frame(_cam_basis, pts, battle_top, battle_bottom, _field_dist * FOLLOW_MIN, _field_dist)[0]
 
 func _tick_dusk(dt: float) -> void:
 	if _dusk == _dusk_to or _act < 0: return
@@ -228,11 +256,16 @@ func shake(amount: float) -> void:
 
 func _tick_camera(dt: float) -> void:
 	if get_viewport().get_visible_rect().size != _cam_size: _fit_camera()
+	if _sim == null: _view_to = _cam_pos
+	elif _wait <= 0.0:
+		_follow_beat -= dt
+		if _follow_beat <= 0.0: _follow_beat = 0.2; _follow()
+	_view = _view.lerp(_view_to, 1.0 - exp(-dt * (1.3 if _sim and _wait <= 0.0 else 4.0)))
 	_push = lerpf(_push, _push_to, 1.0 - exp(-dt * 3.0))
 	_shake = maxf(_shake - dt * 2.2, 0.0)
 	var s := _shake * _shake * 0.16
 	var off := _cam_basis.x * (sin(_time * 47.0) * s) + _cam_basis.y * (sin(_time * 39.0 + 1.3) * s)
-	camera.position = _cam_pos - _cam_basis.z * _push + off
+	camera.position = _view - _cam_basis.z * _push + off
 
 # ------------------------------------------------------------------ roster
 
@@ -363,7 +396,7 @@ func play_battle(sim: BattleSim) -> void:
 		if v.boss: v.play("cast", 1.1); v.cast_glow(true, v.color)
 	for f: UnitView in spare: _foes.erase(f); _free_view(f)
 	_wait = INTRO_BOSS if boss else INTRO
-	_push = _push * 0.5; _push_to = 0.55
+	_push_to = 0.0; _frame_field(); _show_bench(false)
 	vfx.ground(BoardVfx.SHOCK, Vector3.ZERO, 4.2, 0.9, BoardVfx.GOLD, 0.8)
 	if boss: shake(0.8)
 
@@ -378,7 +411,17 @@ func _adopt(uid: int, u: Dictionary, v: UnitView) -> void:
 	v.show_bars(true); v.yaw = 0.0 if v.foe else PI
 	v.set_vitals(u["hp"], u["max_hp"], u["shield"], u["mana"], u["max_mana"])
 
+## Those on the bench step out of sight while the others fight: the camera is too close to show them whole.
+func _show_bench(on: bool) -> void:
+	for v: Variant in _benched:
+		if is_instance_valid(v): v.visible = true
+	_benched.clear()
+	if on: return
+	for v: UnitView in _views.values():
+		if v.visible and not _by_uid.values().has(v): v.visible = false; _benched.append(v)
+
 func _stop_battle() -> void:
+	_show_bench(true)
 	_sim = null; _outro = -1.0; _wait = 0.0; _dusk_to = 0.0
 	_by_uid.clear(); _later.clear()
 
@@ -424,13 +467,12 @@ func _tick_battle(dt: float, sdt: float) -> void:
 		_outro -= dt
 		if _outro < 0.0:
 			var done := _sim
-			_sim = null; _by_uid.clear(); _later.clear(); _push_to = 0.0
+			_sim = null; _by_uid.clear(); _later.clear(); _push_to = 0.0; _show_bench(true)
 			battle_done.emit(done)
 		return
 	if _wait > 0.0:
 		_wait -= sdt
 		if _wait <= 0.0:
-			_push_to = 0.18
 			for v in _all: if v.boss: v.cast_glow(false)
 		return
 	for ev: Dictionary in _sim.step(sdt): _on_event(ev)

@@ -530,6 +530,8 @@ func begin_battle(sim: BattleSim) -> void:
 			_bosses.append(b)
 			y += 82
 	_boss.visible = not _bosses.is_empty()
+	_size_bar()
+	board.set("battle_top", y - 10.0); board.set("battle_bottom", _bar.size.y)      # the camera frames the fight between these
 
 ## The row of divine astras in battle.
 func _build_astras() -> void:
