@@ -25,7 +25,13 @@ Rebuild a model: `bob eval art/units/karna.pipe --out assets/models/karna.glb`, 
     godot --headless --path . -s tests/run_tests.gd
     godot --headless --path . -s tests/balance.gd
 
-Fonts: Yatra One and Mukta (SIL OFL, licences in `assets/fonts`). Audio is synthesised by `tools/make_audio.py`.
+Fonts: Yatra One and Mukta (SIL OFL, licences in `assets/fonts`). 
+
+## Sound
+- `assets/voice/hi` and `assets/voice/en`: narrator, hero and boss lines, made with ElevenLabs. Players choose Hindi, English or none.
+  `cast_*` is heard on an ability, `pick_*` on recruiting (or when a boss enters), `act*`, `boss_*`, `won` and `lost` are narration.
+- `music_title`, the three `amb_act*` loops and most battle effects (the `.ogg` ones) are also from ElevenLabs.
+- The other music and the small interface sounds are synthesised by `tools/make_audio.py`. Where both exist, `.ogg` wins over `.wav`.
 
 ## Android APK
 Needs Godot's 4.5 export templates, a JDK and the Android build tools (paths in Godot's Editor Settings). Then:

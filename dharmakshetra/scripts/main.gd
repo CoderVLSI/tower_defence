@@ -12,6 +12,7 @@ var _auto_rounds := 0
 var _auto_seed := 7
 var _auto_log: Array[String] = []
 var _started := false
+var _act := 0                                 # last act announced
 
 func _ready() -> void:
 	get_tree().quit_on_go_back = false
@@ -46,6 +47,10 @@ func _ready() -> void:
 	hud.mute_toggled.connect(func(m: bool) -> void:
 		sfx.muted = m
 		_save_settings())
+	hud.voice_changed.connect(func(l: String) -> void:
+		sfx.language = l
+		sfx.play("vo_pick_arjuna")              # a short sample of the chosen language
+		_save_settings())
 	hud.title_pressed.connect(_to_title)
 	run.phase_changed.connect(_on_phase)
 	run.run_over.connect(_on_over)
@@ -57,7 +62,7 @@ func _ready() -> void:
 		return
 	board.visible = false
 	hud.show_title(run.has_save())
-	sfx.music("music_prep")
+	sfx.music("music_title")
 
 # ---------------------------------------------------------------- flow
 
@@ -83,6 +88,10 @@ func _to_title() -> void:
 func _on_phase(p: int) -> void:
 	if p != RunState.Phase.PREP: return
 	board.set_act(run.round_no)
+	var act: int = Db.ACTS.values().find(Db.act_for_round(run.round_no)) + 1
+	sfx.ambience("amb_act%d" % act)
+	if act != _act: sfx.narrate(["act%d" % act], 0.5)
+	_act = act
 	run.save_run()
 	sfx.music("music_prep")
 
@@ -91,15 +100,18 @@ func _start_battle() -> void:
 	if sim == null:
 		sfx.play("deny")
 		return
-	sfx.music("music_boss" if _is_boss_round() else "music_battle")
-	sfx.play("battle_start")
+	sfx.music("music_boss" if _boss_id() != "" else "music_battle")
+	var boss := _boss_id()
+	sfx.play("boss_roar" if boss != "" else "battle_start")
+	if boss != "": sfx.narrate(["boss_" + boss, "pick_" + boss], 1.4)
+	else: sfx.hush()
 	hud.begin_battle(sim)
 	board.play_battle(sim)
 
-func _is_boss_round() -> bool:
+func _boss_id() -> String:
 	for w: Array in Db.WAVES[run.round_no]:
-		if Db.ENEMIES[w[0]].get("boss", false): return true
-	return false
+		if Db.ENEMIES[w[0]].get("boss", false): return w[0]
+	return ""
 
 func _on_battle_done(sim: BattleSim) -> void:
 	if run.phase != RunState.Phase.BATTLE: return
@@ -110,6 +122,7 @@ func _on_battle_done(sim: BattleSim) -> void:
 
 func _on_over(won: bool) -> void:
 	_started = false
+	sfx.narrate(["won" if won else "lost"], 2.0)
 	if _auto: _auto_finish("campaign won" if won else "campaign lost")
 
 # ---------------------------------------------------------------- system
@@ -128,6 +141,8 @@ func _load_settings() -> void:
 	if _auto or c.load(SETTINGS) != OK: return
 	sfx.muted = bool(c.get_value("audio", "muted", false))
 	hud.muted = sfx.muted
+	sfx.language = str(c.get_value("audio", "voice", "hi"))
+	hud.voice = sfx.language
 	var s := 2.0 if float(c.get_value("battle", "speed", 1.0)) > 1.5 else 1.0
 	board.speed = s
 	hud.set_speed(s)
@@ -135,6 +150,7 @@ func _load_settings() -> void:
 func _save_settings() -> void:
 	var c := ConfigFile.new()
 	c.set_value("audio", "muted", sfx.muted)
+	c.set_value("audio", "voice", sfx.language)
 	c.set_value("battle", "speed", board.speed)
 	c.save(SETTINGS)
 

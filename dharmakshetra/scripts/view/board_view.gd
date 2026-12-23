@@ -564,6 +564,7 @@ func _on_cast(ev: Dictionary) -> void:
 	var o: UnitView = _by_uid.get(ev["target"])
 	if o and o != v: v.face(o.position)
 	var dur: float = ev["dur"]; var c := v.color.lightened(0.2)
+	if v.boss or not v.foe: sfx.emit("vo_cast_" + v.id)
 	v.play("cast", (dur + (0.4 if ev["shape"] == "leap" else 0.0)) / 0.55)     # the clip peaks a little past its middle; v.cast_glow(true, v.color)
 	vfx.ground(BoardVfx.CIRCLE, v.position, 0.62 * maxf(v.base_scale, 1.0), dur + 0.25, c, 1.1, 0.0, v)
 	if v.boss or int(v.def.get("cost", 0)) >= 4: vfx.shout(v, v.def["ability"]["name"], v.color)

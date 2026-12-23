@@ -49,7 +49,7 @@ Fonts in `assets/fonts` (OFL).
 `board.glb` (6x8 cell platform, top at y=0, centred on origin, thin border; bench ledge centred at z=5.0, 7.4 x 1.1), and per act a backdrop that surrounds it (nothing taller than 0.3 m inside x -4.2..4.2, z -4.6..6.2): `act1.glb` Dandaka forest, `act2.glb` Kurukshetra (tents, banners, chariots), `act3.glb` Lanka shore (golden city, sea, bridge stones). Baked lights/cameras get stripped by ModelLoader.
 
 ## Audio: `assets/audio/<name>.wav|ogg`
-sfx: tap buy sell reroll level_up merge drag drop deny battle_start swing hit_blade hit_mace arrow astra fire stun heal shield defeat victory lose blessing coin. music: music_prep, music_battle, music_boss (loops), jingle none.
+sfx: tap buy sell reroll level_up merge drag drop deny battle_start swing hit_blade hit_mace arrow astra fire stun heal shield defeat victory lose blessing coin. voice: `play("vo_<line>")`, `narrate([lines], delay)`, `language` ("hi", "en", ""). ambience: `ambience("amb_act1")`. music: music_title (menu), music_prep, music_battle, music_boss (loops), jingle none.
 `Sfx` (`scripts/core/sfx.gd`, `class_name Sfx extends Node`): `func play(name:String)`, `func music(name:String)`, `var muted:bool`; missing files are ignored silently.
 
 ## Checks

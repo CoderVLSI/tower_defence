@@ -15,6 +15,7 @@ var current := ""
 
 func _initialize() -> void:
 	OS.add_logger(errors)
+	await process_frame                         # sound needs a running tree
 	for m in get_method_list():
 		var n: String = m["name"]
 		if n.begins_with("test_"):
@@ -793,4 +794,32 @@ func test_sfx_silent_without_files() -> void:
 	s.muted = true
 	s.play("tap")
 	ok(true, "no crash")
+	s.queue_free()
+
+
+func test_every_voice_line_exists() -> void:
+	var ids: Array[String] = ["act1", "act2", "act3", "won", "lost"]
+	for u: String in Db.UNITS: ids.append_array(["cast_" + u, "pick_" + u])
+	for e: String in Db.ENEMIES:
+		if Db.ENEMIES[e].get("boss", false): ids.append_array(["cast_" + e, "pick_" + e, "boss_" + e])
+	for l: String in ["hi", "en"]:
+		for id in ids: ok(ResourceLoader.exists("res://assets/voice/%s/%s.ogg" % [l, id]), "voice %s/%s" % [l, id])
+
+
+func test_voices_take_turns() -> void:
+	var s := Sfx.new()
+	root.add_child(s)
+	s.language = "en"
+	s.play("vo_cast_karna")
+	var first := s._speaker.stream
+	ok(first != null, "a cry is spoken")
+	s.play("vo_cast_bhima")
+	ok(s._speaker.stream == first, "a second cry does not cut in")
+	s.narrate(["act1", "act2"], 0.0)
+	s.play("vo_pick_nila")
+	ok(s._queue.size() == 2 and s._speaker.stream == first, "narration goes before a hero line")
+	s.language = ""
+	ok(s._queue.is_empty(), "no voices: queue emptied")
+	s.play("vo_pick_nila")
+	ok(s._speaker.stream == first, "no voices: nothing spoken")
 	s.queue_free()

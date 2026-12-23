@@ -12,6 +12,7 @@ signal new_run_pressed
 signal load_run_pressed
 signal title_pressed                    # leave the run and return to the title
 signal mute_toggled(muted: bool)
+signal voice_changed(language: String)   # "hi", "en" or "" for none
 
 const W := 1080.0
 const TOP_H := 240.0
@@ -20,6 +21,7 @@ const BOT_H := 560.0
 var run: RunState
 var board: Node3D
 var muted := false: set = _set_muted
+var voice := "hi"
 
 var root: Control
 var _top: UiPanel
@@ -418,7 +420,10 @@ func _draw_sell(c: Control) -> void:
 func _on_card(i: int) -> void:
 	if _cards[i].long_pressed: return
 	if run.phase != RunState.Phase.PREP: return
-	if run.buy(i): sfx.emit("buy")
+	var id: String = run.shop[i]
+	if run.buy(i):
+		sfx.emit("buy")
+		sfx.emit("vo_pick_" + id)
 	else: _deny(_cards[i])
 
 func _on_reroll() -> void:
@@ -569,13 +574,14 @@ func handle_back() -> bool:
 
 func open_menu() -> void:
 	if run == null or _modal: return
-	var p := _open("menu", 760, 720, close_modal)
+	var p := _open("menu", 760, 852, close_modal)
 	get_tree().paused = run.phase == RunState.Phase.BATTLE
 	UiKit.place(p, UiKit.label("Paused" if get_tree().paused else "Menu", 60, UiKit.GOLD_HI, UiKit.display, HORIZONTAL_ALIGNMENT_CENTER), 40, 40, 680, 90)
 	_btn(p, UiButton.make("Resume", "", true, 44), 90, 156, 580, 112, close_modal)
 	_sound_button(p, 90, 288, 580, 112)
-	_btn(p, UiButton.make("How to play", "", false, 38), 90, 420, 580, 112, show_help)
-	_btn(p, UiButton.make("Leave to title", "", false, 38), 90, 552, 580, 112, func() -> void:
+	_voice_button(p, 90, 420, 580, 112)
+	_btn(p, UiButton.make("How to play", "", false, 38), 90, 552, 580, 112, show_help)
+	_btn(p, UiButton.make("Leave to title", "", false, 38), 90, 684, 580, 112, func() -> void:
 		close_modal()
 		title_pressed.emit())
 
@@ -589,6 +595,14 @@ func _sound_button(p: Control, x: float, y: float, w: float, h: float) -> void:
 		muted = not muted
 		mute_toggled.emit(muted)
 		upd.call())
+
+func _voice_button(p: Control, x: float, y: float, w: float, h: float) -> void:
+	var names := {"hi": "Voices: हिन्दी", "en": "Voices: English", "": "Voices off"}
+	var b := UiButton.make(names[voice], "", false, 38)
+	_btn(p, b, x, y, w, h, func() -> void:
+		voice = Sfx.LANGS[(Sfx.LANGS.find(voice) + 1) % Sfx.LANGS.size()]
+		b.caption = names[voice]
+		voice_changed.emit(voice))
 
 func _set_muted(v: bool) -> void: muted = v
 
@@ -895,6 +909,7 @@ func show_title(has_save: bool) -> void:
 		_btn(c, UiButton.make("New Campaign", "", true, 54), 210, by + 60, 660, 140, func() -> void: new_run_pressed.emit())
 	_btn(c, UiButton.make("How to play", "", false, 36), 210, by + 288, 320, 106, show_help)
 	_sound_button(c, 550, by + 288, 320, 106)
+	_voice_button(c, 210, by + 412, 660, 100)
 	if is_inside_tree():
 		c.modulate.a = 0
 		create_tween().set_ignore_time_scale().tween_property(c, "modulate:a", 1.0, 0.5)
