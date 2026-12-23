@@ -26,3 +26,13 @@ Rebuild a model: `bob eval art/units/karna.pipe --out assets/models/karna.glb`, 
     godot --headless --path . -s tests/balance.gd
 
 Fonts: Yatra One and Mukta (SIL OFL, licences in `assets/fonts`). Audio is synthesised by `tools/make_audio.py`.
+
+## Android APK
+Needs Godot's 4.5 export templates, a JDK and the Android build tools (paths in Godot's Editor Settings). Then:
+
+    export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$PWD/android_debug/debug.keystore
+    export GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android
+    godot --headless --path . --export-release Android build/dharmakshetra.apk
+
+`android_debug/debug.keystore` is a public test key, kept here so new test builds install over old ones.
+Never publish with it: make a private key for the Play Store and keep it out of the repository.
