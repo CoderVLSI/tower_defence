@@ -55,6 +55,8 @@ File: `scripts/arena/vfx_manager.gd`
 
 ## Step 3: the heroes (after step 2 is approved)
 
+**Three finished example heroes and all prompts are in `GEMINI_PROMPTS.md`. Where the two files differ, follow that one.**
+
 All 24 are built from the same body in `tools/blender/hero_builder.py`. That is why they look like one toy repainted.
 Use **original designs with their own names, shapes and colours**, not copies of film or comic costumes.
 
