@@ -1,165 +1,88 @@
-# changes.md: why the Marvel Auto Battler looks weaker, and how to fix it
+# changes.md: round 2
 
-Reviewed: `Devarakonda-Siddhardha/marvel-autobattler`, commit `d02ecbe` (v1.1.0), at phone size (720x1280).
-Compared with: Dharmakshetra 1.5. Nothing in the Marvel repo was changed.
-The work to restore the names was not pushed yet, so it is not in this review. See section 3.
+Judged from the "Step 1 Comparison" picture. The new code itself was not reviewed.
 
-## Short answer
+## Step 1: done, keep it
 
-**The models are not the main problem. The way the game shows them is.**
-Gemini put dark, shiny, small-headed heroes on a dark floor in dim blue light, and then covered them with bright rings.
-Up close the heroes look decent. On a phone they become dark blobs.
+Heroes now stand out from the floor, the gold second rings are gone and the colours look true. **Do not redo the light, floor or hero size.**
 
-![Marvel prep, Dharmakshetra prep, Marvel battle, Dharmakshetra battle](compare.jpg)
-*Left to right: Marvel prep, Dharmakshetra prep, Marvel battle, Dharmakshetra battle.*
+Small leftovers, fix them first:
+1. The other three arena themes are still dark. Give them mid-bright floors too, always less bright than the heroes.
+2. Very dark heroes look grey and washed out. Lift them less in code; the real fix is in step 3.
+3. The board frame is a loud yellow. Use a calmer, darker brown.
+4. The word SHOP is drawn on top of its icon. Show one or the other.
 
-| Measured | Marvel | Dharmakshetra |
-|---|---|---|
-| Hero height on a 720 px wide phone | 56 to 115 px | 81 to 129 px |
-| Head size, share of body height (estimate from pictures) | about 12% | about 25%, over 50% with the crown |
-| Part of the body that is nearly black (average) | 38% | 21% |
-| Metal shine (0 to 1, average) | 0.34 | 0.11 |
-| Edge smoothing (MSAA) | off | on |
-| Own shaders for heroes, bars, rings, effects | 0 | 6 |
-| Own font | none | 2 |
+## Step 2: battle view and movement (do this now)
 
-Neither game uses picture textures on its heroes, so missing textures are **not** the reason.
+### 2.1 Hide the bench in battle
+File: `scripts/arena/battle_arena.gd`
+- Hide `_bench_pads` and the bench heroes in `_player_visuals` when battle starts. Show them again in prep.
+- **Trap (I hit this):** hiding them only in `_on_phase_changed` is not enough. Something shows the bench heroes again. Also check `_on_combat_started` and `_refresh_player_prep_visuals`, which can run during battle when the player buys a hero.
 
-## 1. The mistakes Gemini made
+### 2.2 Camera follows the fighters
+File: `scripts/arena/battle_arena.gd`, `_compute_desired_camera()`
+- Now it frames the whole board and moves only a little toward the middle of the group.
+- Instead, find the smallest box around all **living** units and fit the camera to it.
+- Leave at least 2.4 units free at each side and 3.0 behind the back row, for bodies, bars and stars.
+- Never closer than 60% of the present distance, never farther than now. Keep the smooth movement.
+- **Trap (I hit this):** with 1.3 at the sides, the heroes on the left were cut off.
 
-### A. Dark heroes on a dark floor (biggest mistake)
-- Default floor colours are `#21344D` and `#1A2A3F`, almost black-blue. All 4 arena themes are dark.
-- Several heroes are mostly near-black: `venom` 96%, `black_panther` 80%, `thanos`, `titan_colossus` and `shadow_reaper` 76%, `psion_blade` 71%.
-- Shiny metal reflects the sky, and this sky is dark purple. So metal parts turn darker still.
-- **Dharmakshetra:** warm, mid-bright floor; mostly matte heroes in skin, gold and one strong colour; a soft light edge around each hero.
+### 2.3 One movement at a time
+File: `scripts/arena/unit_visual.gd`
+- `play_attack_lunge()`: play the `attack` clip and turn to the target. If the model has that clip, do not also push, tilt or lift the body.
+- `play_ko_fade()`: if the model has a `death` clip, play it to the end, wait 0.25 s, then sink or fade the body in 0.4 s. No spin, no shrinking.
+- Keep the old code only for models without clips.
 
-### B. Realistic body shape at phone size
-- A head is about 12% of the body. On a 74 px hero that is about 9 px, so no face can be seen.
-- **Dharmakshetra:** big heads, big crowns, big weapons. You know who it is from the outline alone.
+### 2.4 Readable damage numbers
+File: `scripts/arena/vfx_manager.gd`, `spawn_floating_text()`
+- Text size 34 to about 88, critical hits 46 to about 120, outline 10 to about 26.
+- Use light colours (white, yellow, light green). Dark red numbers vanish on dark heroes.
+- If several hits land on one hero at once, add them into one number.
 
-### C. Every hero is the same body
-- All 24 models call the same `build_base_body()` in `tools/blender/hero_builder.py`, and 20 of 24 use only two head types (11 `helmet`, 9 `cowl`).
-- Same chest, same belly plates, same legs, same pose. Only colours and add-ons differ, so the team looks like one toy repainted.
-- All share one set of animations. The style setting mostly changes how strong the movement is.
+### 2.5 Calmer effects
+File: `scripts/arena/vfx_manager.gd`
+- The big flat red and yellow circles still cover the board and tint the heroes. Make them thin rings, at most 2 or 3 tiles wide, gone in half a second.
 
-### D. The rings are louder than the heroes
-- Each hero gets a glowing cyan or red ring, and 2 and 3 star heroes get a second glowing gold ring.
-- They are the brightest things on the board, so the eye goes to the floor.
+### Step 2 is finished when
+- [ ] No bench hero is visible in battle, also after buying one during battle
+- [ ] No fighter, bar or star is cut off at any edge, with 11 units and with 2 units
+- [ ] The whole death animation can be seen
+- [ ] Damage numbers can be read at 720x1280
+- [ ] After battle, the bench and the prep camera are back to normal
+- [ ] `tests/verify_runner.tscn` still passes (53 checks)
 
-### E. Light with no plan
-- Blue ambient light, blue rim light, a cyan lamp and a purple lamp all mix. Red, green and gold lose their colour.
-- The shadow settings are left at default, with no shadow distance set for this small board.
-- **Dharmakshetra:** one warm sun, one weak cool fill light, fog in the colour of the scene.
+## Step 3: the heroes (after step 2 is approved)
 
-### F. Empty world
-- A flat road, a flat blue deck and a sky picture. There is no story in the scene, and a big empty blue band sits under the bench.
-- The board frame comes out olive green, which matches nothing else.
-- **Dharmakshetra:** tents, elephants, chariots and torches, with a different place for each act.
+All 24 are built from the same body in `tools/blender/hero_builder.py`. That is why they look like one toy repainted.
+Use **original designs with their own names, shapes and colours**, not copies of film or comic costumes.
 
-### G. Unreadable text
-- Hero names above the heads are about 3 px tall on a 720 px phone. Damage numbers and stars are tiny too.
-- 13 of the 35 text sizes in `hud.gd` are 12 or smaller. The word SHOP is drawn on top of its own icon.
+1. Make 5 base bodies: small and fast, normal, huge, robed, floating.
+2. Head at least 25% of the height (now about 12%), bigger hands and weapons, shorter legs.
+3. Per hero: one main colour, one second colour, one accent. Replace near-black with dark blue, plum or brown in the model itself.
+4. Black shape test: fill the hero with black at 80 px high. If two heroes look the same, change one.
+5. A different idle pose and attack for each body.
+6. Start with **3 heroes only** and show them on the board before making the rest.
+7. Make the shop portraits again from the new models.
 
-### H. Weak camera
-- In battle the camera frames the whole board, not the fighters.
-- The bench stays on screen, cut in half at the edge, and takes attention from the fight.
-- There is no close-up for special powers.
+## Step 4: world (last)
 
-### I. Movement done twice
-- On attack, the model plays its attack animation **and** the code also pushes and tilts the whole body.
-- On death, the model plays its death animation **and** the code spins it 200 degrees, tips it over and shrinks it, all in under 0.7 seconds. The real animation is never seen.
+1. Fill the flat road and the empty blue band under the bench with real props.
+2. Give rounds 1-4, 5-8 and 9-12 their own place and light.
+3. Short particle bursts for hits and powers.
+4. One title font and one text font. Smallest text 16.
+5. One slow close-up when a special power fires, with a few seconds between two of them.
 
-### J. Effects are only plain shapes
-- `vfx_manager.gd` has 1,512 lines but no particle systems and no shaders. It uses plain see-through balls, rings and tubes.
-- Large flat circles cover half the board, tint the floor and hide the heroes.
+## Rules for every step
 
-### The mistake behind the mistakes
-The commits say "visually verified", but nobody seems to have asked "can I tell who is who on a phone?". Gemini kept **adding** (more heroes, more effects, a deck builder) and did not fix the basic picture first.
+- One step at a time. Stop and show pictures before the next one.
+- Do not change ids or game rules. Do not revert commits. Add no new heroes or screens.
+- Test with a full team of 11 units, not only with 2 or 3.
+- Commit each step on its own, so one bad step can be undone alone.
 
-## 2. What to change, in order
+## Text to paste into Gemini
 
-### Step 1: settings only (small work, big gain) - tested
-I tried this on a private copy. **No model was edited.**
-
-![Before and after](quick_fix_test.jpg)
-*Before, after (prep). Before, after (battle).*
-
-| File | Change |
-|---|---|
-| `project.godot` | under `[rendering]` add `anti_aliasing/quality/msaa_3d=1` |
-| `scenes/battle_arena.tscn` | ambient light near white `(0.8, 0.84, 0.95)`, energy 0.8; key light energy 1.2; both `AccentGlow` lamps to 0 |
-| same, `KeyLight` | `directional_shadow_mode = 0`, `directional_shadow_max_distance = 45`, `shadow_opacity = 0.7` |
-| `battle_arena.gd` | the theme must not overwrite the ambient colour with blue |
-| `game_data.gd` | player tiles `#6E5C47` / `#5F4F3D`, enemy tiles `#564D66` / `#4A4259`, bench `#5A4B3A` |
-| `unit_visual.gd` | hero scale 1.45 / 1.58 / 1.75; hide the gold second ring; hide the name label; star text 36 to 84 |
-| `unit_visual.gd` | on load: metal x 0.3, roughness at least 0.5, lift near-black colours, small rim light |
-
-The game's own test still passes with these changes (53 checks, 0 failed, same as before). I checked still pictures on a computer, not a real phone.
-
-What the test did not solve: very dark heroes turn a bit grey, because the colour is lifted by code. Better to fix those colours in the models (step 3). The other three themes need new tile colours too. Bigger heroes can overlap in crowded fights.
-
-### Step 2: camera, bench and movement
-1. In battle, hide the bench and follow the living fighters.
-2. Remove the double movement: keep the animation, delete the code push, tilt and death spin.
-3. Show the death animation fully, then fade out.
-4. Damage numbers about 2 to 3 times bigger, with a dark outline.
-5. One slow close-up when a special power fires, not more than one every few seconds.
-
-### Step 3: the heroes
-1. Head at least 25% of the height, bigger hands and weapons, shorter legs.
-2. Make 4 or 5 different bodies: small and fast, normal, huge, robed, floating.
-3. One main colour, one second colour and one accent for each hero. No large black areas; use dark blue, plum or brown.
-4. **Black shape test:** fill each hero with black and shrink it to 80 px. If you can't name it, change the outline.
-5. A different idle pose and attack for each body type.
-
-These notes are for original designs, like the ones v1.1.0 already started. They are not a guide to copying Marvel costumes.
-
-### Step 4: world and effects
-1. Fill the area behind the board with real props, and give each group of rounds its own place.
-2. Replace the flat circles with short particle bursts, thin ground rings and one bright flash. Nothing see-through should cover more than 2 or 3 tiles for long.
-3. Add one title font and one clear text font. Smallest text 16 or more.
-
-## 3. Restoring the Marvel names: be careful
-
-**Do not use `git revert` or go back to an old commit.** The rename and the good work are mixed together. Going back would lose the new heroes, the deck builder, the arena themes and the better animations.
-
-Change **only the text the player sees**:
-
-| Where | What |
-|---|---|
-| `scripts/core/game_data.gd` | the `"name"` of units and traits, wave titles, deck preset names, and descriptions that mention the new names |
-| `scripts/core/voice_lines.gd` | lines written for the new characters (for example "Mossback here.") |
-| `scripts/ui/main_menu.gd` | the help text (trait names), the title and the arena label |
-| `project.godot`, `export_presets.cfg` | game title, only if you want the old title too |
-
-**Do not touch the ids.** `iron_man`, `thanos`, `"Avengers"` and so on never changed inside the code. Models, icons and saved decks depend on them.
-
-Watch out for:
-- **8 heroes have no old name.** They were new in v1.1.0: `solar_archer`, `frost_sentinel`, `blink_runner`, `pyro_nova`, `star_knight`, `psion_blade`, `shadow_reaper`, `titan_colossus`. Keep their names.
-- **Names and looks will not match.** v1.1.0 redesigned the models and portraits as new characters. With the old names back, the player reads one name and sees somebody else.
-- **App id.** It is now `com.skyforge.tactics`. If it changes again, phones treat it as a different app and saved decks do not come along.
-- **Why it was probably changed.** `docs/original_roster.md` says the plan was to replace licensed characters. Marvel names belong to Marvel, so a public release or a store upload can be taken down.
-
-**My suggestion:** keep original names and original looks for anything public. Keep all visible names in one file, so changing them never touches the game code again.
-
-## 4. Other problems found (not visual)
-
-- **No save during a run.** Only decks and settings are saved. Close the app in round 10 and the run is gone.
-- **No voices.** The lines are only speech bubbles; there are no voice files in the repo.
-- **Heavy repo.** The APK, Linux and Windows builds (about 120 MB) are stored in git, and my partial copy of the history is already 575 MB. Use GitHub Releases for builds.
-- **No README.**
-- **Huge files.** `deck_builder_ui.gd` 1,735 lines, `hud.gd` 1,442, `battle_arena.gd` 1,405. That makes it easy for an AI to break one thing while fixing another.
-
-## 5. What is already good
-
-- All heroes have 5 animations (idle, walk, attack, cast, death).
-- The rules are solid: shop, levels, interest, merging, traits, 12 rounds.
-- The deck builder is a nice idea that Dharmakshetra does not have.
-- The shop portraits look good. The board should look as good as they do.
-
-## 6. Text to paste into Gemini
-
-> Read changes.md. Do step 1 only. Do not add heroes, effects or screens. Do not change ids or game rules, and do not revert commits.
-> Take screenshots at 720x1280 before and after, in prep and in battle, and put them side by side.
-> Then check: can every hero be recognised at that size, and is the hero brighter than the floor and the ring? If not, adjust and take new pictures.
-> Run tests/verify_runner.tscn. Then stop and show me the pictures before step 2.
+> Read changes.md. Step 1 is approved, keep it. Do the four small leftovers and then step 2 only.
+> Read both traps before you write code.
+> Take screenshots at 720x1280: prep, battle after 2 seconds, battle after 8 seconds, a hero dying, and prep of the next round. Show before and after side by side.
+> Go through the "Step 2 is finished when" list and say yes or no for each line, with the picture that proves it.
+> Then stop. Do not start step 3.
