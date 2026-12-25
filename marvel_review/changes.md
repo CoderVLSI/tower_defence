@@ -17,7 +17,7 @@ Small leftovers, fix them first:
 ### 2.1 Hide the bench in battle
 File: `scripts/arena/battle_arena.gd`
 - Hide `_bench_pads` and the bench heroes in `_player_visuals` when battle starts. Show them again in prep.
-- **Trap (I hit this):** hiding them only in `_on_phase_changed` is not enough. Something shows the bench heroes again. Also check `_on_combat_started` and `_refresh_player_prep_visuals`, which can run during battle when the player buys a hero.
+- **Trap (I hit this):** hiding them only in `_on_phase_changed` is not enough. `_on_combat_started` runs `vis.visible = on_bench`, which shows them again. Hide them at the end of that function too (tested, works). Also check `_refresh_player_prep_visuals`, which can run during battle when the player buys a hero (not tested).
 
 ### 2.2 Camera follows the fighters
 File: `scripts/arena/battle_arena.gd`, `_compute_desired_camera()`
@@ -25,7 +25,7 @@ File: `scripts/arena/battle_arena.gd`, `_compute_desired_camera()`
 - Instead, find the smallest box around all **living** units and fit the camera to it.
 - Leave at least 2.4 units free at each side and 3.0 behind the back row, for bodies, bars and stars.
 - Never closer than 60% of the present distance, never farther than now. Keep the smooth movement.
-- **Trap (I hit this):** with 1.3 at the sides, the heroes on the left were cut off.
+- **Trap (I hit this):** with 1.3 at the sides, the heroes on the left were cut off. With 2.4 all 11 were fully visible 2 seconds into the battle (later moments not tested).
 
 ### 2.3 One movement at a time
 File: `scripts/arena/unit_visual.gd`
@@ -36,6 +36,8 @@ File: `scripts/arena/unit_visual.gd`
 ### 2.4 Readable damage numbers
 File: `scripts/arena/vfx_manager.gd`, `spawn_floating_text()`
 - Text size 34 to about 88, critical hits 46 to about 120, outline 10 to about 26.
+- **Trap (I hit this):** power names such as "MACH BARRAGE" use the same function. At the big size they run off the screen. Keep names at about 40 and make only numbers big.
+- Numbers over the same hero landed on top of each other. Spread them out.
 - Use light colours (white, yellow, light green). Dark red numbers vanish on dark heroes.
 - If several hits land on one hero at once, add them into one number.
 
@@ -47,7 +49,7 @@ File: `scripts/arena/vfx_manager.gd`
 - [ ] No bench hero is visible in battle, also after buying one during battle
 - [ ] No fighter, bar or star is cut off at any edge, with 11 units and with 2 units
 - [ ] The whole death animation can be seen
-- [ ] Damage numbers can be read at 720x1280
+- [ ] Damage numbers can be read at 720x1280, do not overlap, and no power name is cut off
 - [ ] After battle, the bench and the prep camera are back to normal
 - [ ] `tests/verify_runner.tscn` still passes (53 checks)
 
@@ -82,7 +84,7 @@ Use **original designs with their own names, shapes and colours**, not copies of
 ## Text to paste into Gemini
 
 > Read changes.md. Step 1 is approved, keep it. Do the four small leftovers and then step 2 only.
-> Read both traps before you write code.
+> Read all the traps before you write code.
 > Take screenshots at 720x1280: prep, battle after 2 seconds, battle after 8 seconds, a hero dying, and prep of the next round. Show before and after side by side.
 > Go through the "Step 2 is finished when" list and say yes or no for each line, with the picture that proves it.
 > Then stop. Do not start step 3.
